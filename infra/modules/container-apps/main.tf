@@ -497,8 +497,6 @@ resource "azurerm_container_app" "backend" {
 
         env {
           name  = "ORCHESTRATOR_AGENT_WS_URL"
-          # Containers in one Container App share a network namespace: reach the orchestrator on localhost
-          # (container names are not DNS names in ACA, unlike docker-compose).
           value = "ws://localhost:${var.orchestrator_agent_port}/ws"
         }
 
