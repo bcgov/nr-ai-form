@@ -169,6 +169,7 @@ Required values fail fast during tenant config resolution, before the workflow o
 | `aggregator` | `system.md` + `user.md` (LLM prompts) | `skills-local/aggregator/` | Always |
 | `edgeCases` | `templates.json` (`{category_key: reply_markdown}`) | `skills-local/edgecases/templates.json` | Only when `tenantResources.config.edgeCasePolicy == "custom"` |
 | `gracefulDecline` | `messages.json` (`{"first_attempt": "...", "second_attempt": "..."}`) | `skills-local/gracefuldecline/messages.json` | Optional for every tenant, regardless of `edgeCasePolicy` |
+| `formMapper` | `stepmapper.json` (form step intent mapper: `[{stepIdentifier, shortDescription, intentTags}]`), substituted into the dispatcher prompt as `$mapper_json` | `skills-local/stepmapper/stepmapper.json` | Only when the tenant's `dispatcher/system.md` references `$mapper_json`; the dispatcher fails fast if it does and `formMapper` is unset |
 
 ### Runtime decision flow: edge case vs. graceful decline
 
@@ -199,7 +200,7 @@ A query can hit graceful decline for reasons that have nothing to do with edge c
 
 ### `edgeCasePolicy` ("default" | "custom")
 
-Controls whether the Dispatcher's LLM classification is allowed to flag one of the six fixed `EdgeCaseCategory` buckets (`predicting_outcome`, `legal_advice`, `external_lookup`, `internal_policy`, `out_of_scope_subject`, `unrelated_topic`) for a turn, bypassing the sub-agents with a fixed reply instead.
+Controls whether the Dispatcher's LLM classification is allowed to flag one of the seven fixed `EdgeCaseCategory` buckets (`predicting_outcome`, `legal_advice`, `personal_legal_matter`, `external_lookup`, `internal_policy`, `out_of_scope_subject`, `unrelated_topic`) for a turn, bypassing the sub-agents with a fixed reply instead.
 
 - **`"default"`** (the implicit default if the field is omitted) - no category classification happens for this tenant at all; `Dispatcher._apply_edge_case_policy` clears `category` even if a stray LLM response sets one. This is the pre-edge-case behavior - safe for a new tenant with no onboarding work needed.
 - **`"custom"`** - this tenant's own `edgeCases` blob content is loaded per request (cached by `configFingerprint`, see the cache table below). Requires `edgeCasesPromptPath` to be set - tenant profile validation fails fast otherwise. The tenant's own `dispatcher/system.md` should also describe which buckets apply and when (see `skills-local/dispatcher/system.md` for the Water tenant's "Edge-Case Category Check" section as a template).
