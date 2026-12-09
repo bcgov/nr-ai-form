@@ -1,0 +1,21 @@
+[project]
+name = "remote-mcp-servers"
+version = "0.1.0"
+description = "NR AI Form remote MCP servers (Streamable HTTP) - tool sets used by the agents"
+readme = "README.md"
+requires-python = ">=3.13"
+dependencies = [
+    "mcp==2.3.0",
+    "python-dotenv==1.2.2",
+    "starlette==1.10.0",
+    "uvicorn==0.56.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

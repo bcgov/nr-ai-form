@@ -1,0 +1,9 @@
+# Copy to .env for local runs. The Docker image sets HOST=0.0.0.0 and PORT=8004.
+HOST="127.0.0.1"
+PORT="8004"
+LOG_LEVEL="info"
+
+# Optional Host-header allowlist (DNS rebinding protection), comma-separated.
+# Unset: protection is on (localhost only) when HOST is a loopback address and off
+# when HOST is 0.0.0.0. ":*" matches any port.
+# MCP_ALLOWED_HOSTS="remote-mcp-servers:8004,localhost:*"

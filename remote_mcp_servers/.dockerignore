@@ -1,0 +1,10 @@
+**/__pycache__
+**/*.pyc
+.venv
+.env
+.pytest_cache
+tests
+Dockerfile
+uv.lock
+endpoint_tests
+docker-compose.yaml

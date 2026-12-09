@@ -1,0 +1,55 @@
+# Run the remote MCP servers and test their endpoints over Streamable HTTP.
+#
+#   docker compose up --build remote-mcp-servers        # servers only, on http://localhost:8004
+#   docker compose run --rm --build test-agent-client   # endpoint tests with the FormSupportAgent's client
+#   docker compose run --rm --build test-latest-client  # endpoint tests with the latest MCP SDK client
+#   docker compose --profile test up --build            # servers + both test runs
+#   docker compose down
+#
+# `run` exits with the test's status (non-zero if any check fails).
+# REMOTE_MCP_SERVERS_PORT changes the host port (default 8004).
+name: remote-mcp-servers
+
+services:
+  remote-mcp-servers:
+    build: .
+    ports:
+      - "${REMOTE_MCP_SERVERS_PORT:-8004}:8004"
+    environment:
+      - MCP_ALLOWED_HOSTS=remote-mcp-servers:8004,localhost:*,127.0.0.1:*
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 5s
+
+  # The client the FormSupportAgent uses: agent-framework-core 1.3.0 on mcp 1.x.
+  test-agent-client:
+    profiles: ["test"]
+    build:
+      context: ./endpoint_tests
+      args:
+        CLIENT_PACKAGES: agent-framework-core==1.3.0 mcp==1.27.0
+    environment:
+      - MCP_CLIENT=agent-framework
+      - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
+      - CHECK_HOST_ALLOWLIST=1
+    depends_on:
+      remote-mcp-servers:
+        condition: service_healthy
+
+  # The latest MCP Python SDK client.
+  test-latest-client:
+    profiles: ["test"]
+    build:
+      context: ./endpoint_tests
+      args:
+        CLIENT_PACKAGES: mcp==2.3.0
+    environment:
+      - MCP_CLIENT=mcp-latest
+      - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
+      - CHECK_HOST_ALLOWLIST=1
+    depends_on:
+      remote-mcp-servers:
+        condition: service_healthy
