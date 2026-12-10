@@ -22,6 +22,7 @@ First production release of the AI form assistant on Azure. It has two parts:
 | Terraform result | `Apply complete! Resources: 0 added, 2 changed, 0 destroyed.` |
 | Client release | [bcgov/ai-form-client — Production Release 1.0.0](https://github.com/bcgov/ai-form-client/releases/tag/Release1), tag `Release1` → `ec1f780` |
 | Tenant | Water (Water Permit App) |
+| Client patch release | [Water v1.0.1 – Redacted Value Handling](https://github.com/bcgov/ai-form-client/releases/tag/water-v1.0.1), tag `water-v1.0.1` → `202b561`, published 2026-12-10. Client and tenant assets only; backend unchanged. |
 
 ## Backend: container images
 
@@ -135,6 +136,24 @@ GitHub release [Production Release 1.0.0](https://github.com/bcgov/ai-form-clien
 | `a4a1141` | Per-tenant step mapper used by the backend for intent classification (pairs with backend `4c8366c`) |
 | `2d0c86b`, `49220c7` | Tenant asset upload enabled in the deploy workflow |
 | `3765bc6`, `049d6a3` | SHOWCASE-4682: tenant RAG documents stored in Git; the RAG upload workflow was later removed |
+
+### Water v1.0.1 – Redacted Value Handling
+
+GitHub release [Water v1.0.1 – Redacted Value Handling](https://github.com/bcgov/ai-form-client/releases/tag/water-v1.0.1) is tag `water-v1.0.1` on `main` @ `202b561` (PR #72, merged 2026-12-07). It was published on 2026-12-10. It changes the Water tenant only; the backend images stay at `prod-aca-41`.
+
+When a user shares personal information (such as a PID, name, email, phone number or address), it is masked before it reaches the assistant. The assistant now asks the user to enter those details directly in the form.
+
+| Item | Value |
+|---|---|
+| PROD deploy | [Deploy Water Tenant #113](https://github.com/bcgov/ai-form-client/actions/runs/47932548595), 2026-12-07 22:18 UTC |
+| Commit deployed | `202b561` (PR #72), the `water-v1.0.1` tag |
+| Compare | [`Release1...water-v1.0.1`](https://github.com/bcgov/ai-form-client/compare/Release1...water-v1.0.1) |
+
+| Commit(s) | Change |
+|---|---|
+| `591e23e` | Form support agent instructions and aggregator prompt: the assistant never fills a form field with a masked value (for example `****`, `[REDACTED]` or `[PhoneNumber]`). Its reply names each affected field and asks the user to type it in the form. |
+| `591e23e` | `client.js` backstop: `isRedactedValue()` blocks any masked value from being written into the form. Marked temporary, to be removed once the APIM PII redaction issue is fixed. |
+The compare range also contains Fish tenant commits (`93c9435`, `23c4391`: Fish pointed at PROD). They are not part of the Water release.
 
 ## Production infrastructure
 
