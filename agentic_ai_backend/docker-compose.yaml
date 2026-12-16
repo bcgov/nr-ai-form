@@ -38,6 +38,21 @@
       - "8001:8001"
     env_file:
       - ./agents/formsupportagent/.env
+    environment:
+      - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
+    depends_on:
+      remote-mcp-servers:
+        condition: service_started
+    restart: unless-stopped
+
+  # Remote MCP tool sets (Streamable HTTP) used by formsupport-agent; lives at the repo root.
+  remote-mcp-servers:
+    build:
+      context: ../remote_mcp_servers
+    ports:
+      - "8004:8004"
+    environment:
+      - MCP_ALLOWED_HOSTS=remote-mcp-servers:8004,localhost:8004,127.0.0.1:8004
     restart: unless-stopped
 
   api-backend:

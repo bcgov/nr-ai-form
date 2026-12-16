@@ -65,9 +65,8 @@
         "config": {
           "formDefinitionContainer": "tenants/water/formdefinitions",
           "stepBasedPromptContainer": "tenants/water/prompttemplates",
-          "azureOpenaiChatDeploymentName": "gpt-5.1",
-          "azureOpenaiApiVersion": "2024-10-21",
-          "mcpTools": ["LIVESTOCK_WATER_CONSUMPTION_TOOLS"]
+          "azureOpenaiChatDeploymentName": "<azure-openai-chat-deployment-name>",
+          "azureOpenaiApiVersion": "2024-10-21"
         }
       }
     ]
@@ -207,5 +206,74 @@
         }
       }
     ]
-  }
+  },
+  {
+    "clientId": "f72dc03c-d4c0-4422-8f61-233af3e24bc9",
+    "clientName": "FOI Demo",
+    "corsOrigins": [
+        "http://localhost",
+        "http://localhost:4200",
+        "https://localhost"
+    ],
+    "tenantResources": {
+        "prompts": {
+            "dispatcher": "tenants/foi-demo/agentprompts/dispatcher",
+            "aggregator": "tenants/foi-demo/agentprompts/aggregator"
+        },
+        "config": {
+            "azureOpenAIChatDeploymentName": "gpt-5.1",
+            "azureOpenAIApiVersion": "2024-10-21",
+            "azureOpenAIAggregatorChatDeploymentName": "gpt-5.1",
+            "azureOpenAIAggregatorMaxCompletionTokens": 2500,
+            "formStepNumber": "getting-started3",
+            "a2aClientTimeoutSeconds": 120
+        }
+    },
+    "subAgents": [
+        {
+            "agentType": "conversationAgent",
+            "enabled": true,
+            "promptPath": "tenants/foi-demo/agentprompts/conversationagent/instructions.md",
+            "config": {
+                "conversationAgentMode": "llm",
+                "azureSearchIndexName": "rag-bc-foi",
+                "azureSearchKnowledgeAgentName": "knowledgebase-bc-foi-dev",
+                "azureSearchKnowledgeAgentApiVersion": "2025-11-01-preview",
+                "azureSearchKnowledgeAgentRequestMode": "messages",
+                "azureSearchKnowledgeAgentOutputMode": "answerSynthesis",
+                "azureSearchKnowledgeAgentReasoningEffort": "low",
+                "azureSearchKnowledgeAgentMaxOutputSize": 5000,
+                "azureSearchKnowledgeAgentMaxRuntimeSeconds": 30,
+                "azureSearchKnowledgeAgentMaxHistoryMessages": 10,
+                "azureSearchTop": 5,
+                "azureSearchTrimLength": 500,
+                "azureSearchEnableTrimming": true,
+                "azureSearchIncludeTotalCount": true,
+                "azureSearchQueryType": "semantic",
+                "azureSearchSemanticConfiguration": "rag-bc-foi-semantic-configuration",
+                "azureSearchQueryCaption": "extractive",
+                "azureSearchQueryAnswer": "extractive",
+                "azureSearchQueryAnswerCount": 3,
+                "azureSearchQueryLanguage": "en-US",
+                "azureOpenaiChatDeploymentName": "gpt-5.1",
+                "azureOpenaiApiVersion": "2024-10-21",
+                "agentMaxTokens": 2500,
+                "agentTemperature": 0.1
+            }
+        },
+        {
+            "agentType": "formSupportAgent",
+            "enabled": true,
+            "promptPath": "tenants/foi-demo/agentprompts/formsupportagent/instructions.md",
+            "config": {
+                "formDefinitionContainer": "tenants/foi-demo/formdefinitions",
+                "stepBasedPromptContainer": "tenants/foi-demo/prompttemplates",
+                "azureOpenaiChatDeploymentName": "gpt-5.1",
+                "azureOpenaiApiVersion": "2024-10-21"
+            }
+        }
+    ],
+    "id": "f72dc03c-d4c0-4422-8f61-233af3e24bc9"
+
+}
 ]
