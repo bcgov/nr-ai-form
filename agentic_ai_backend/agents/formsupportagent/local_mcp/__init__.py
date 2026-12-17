@@ -1,2 +1,2 @@
-"""In-process MCP tools for the FormSupportAgent (livestock water consumption, fishing licence fees)."""
+"""FormSupportAgent MCP tool sets, served by the remote MCP servers in remote_mcp_servers/ at the repo root."""
 

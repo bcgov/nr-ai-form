@@ -8,6 +8,7 @@ import logging
 import os
 import sys
 import time
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from fastapi import FastAPI, HTTPException
 from agent_framework import AgentSession, Message
@@ -29,6 +30,7 @@ from agents.formsupportagent.models.formsupportmodel import (
 from typing import Union
 from services.formdefinitionservice import FormDefinitionService
 from services.prompttemplateservice import PromptTemplateService
+from local_mcp.toolregistry import close_tool_sets
 from utils.blobservice import BlobService
 from utils.tenantsettings import (
     AZURE_BLOB_CONNECTION_STRING_ENV,
@@ -44,11 +46,19 @@ load_dotenv()
 
 logger = logging.getLogger(__name__)
 
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    yield
+    # Close the shared remote MCP tool set connections (see local_mcp/toolregistry.py).
+    await close_tool_sets()
+
+
 # Initialize FastAPI app
 app = FastAPI(
     title="Form Support Agent A2A Server",
     description="Agent-to-Agent API Server for BC Government's Permit Application Form Support Agent",
-    version="1.0.0"
+    version="1.0.0",
+    lifespan=lifespan,
 )
 
 # Per-session history storage keyed on (session_id, step_identifier)
