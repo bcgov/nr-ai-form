@@ -108,13 +108,27 @@ To run the agent as a background service for other agents to call:
           "stepBasedPromptContainer": "tenants/water/prompttemplates",
           "azureOpenaiChatDeploymentName": "gpt-5.1",
           "azureOpenaiApiVersion": "2024-10-21",
-          "mcpTools": ["LIVESTOCK_WATER_CONSUMPTION_TOOLS"]
+          "mcpServers": [
+            {
+              "name": "livestock-water-consumption",
+              "url": "http://localhost:8004/livestock/mcp"
+            }
+          ]
         }
       }
     }
     ```
 
-    `config.mcpTools` selects the in-process MCP tool sets registered on the agent. Supported names are defined in `local_mcp/toolregistry.py`: `LIVESTOCK_WATER_CONSUMPTION_TOOLS` and `FISHING_LICENCE_FEE_CALCULATION_TOOLS`. Omit it (or pass `[]`) for no tools; an unknown name fails agent initialization.
+    `config.mcpServers` lists the remote MCP servers (Streamable HTTP) whose tools are registered on the agent; nothing about them is hard-coded in the agent. Each entry has:
+
+    | Key | Required | |
+    |---|---|---|
+    | `name` | yes | Name of the MCP client in the agent; unique within the tenant. |
+    | `url` | yes | Absolute `http(s)` URL of the server's Streamable HTTP endpoint. |
+    | `requestTimeoutSeconds` | no | Timeout for each request to the server. Default 30. |
+    | `allowedTools` | no | Only these tools of the server are given to the agent. Default: all of them. |
+
+    Omit `mcpServers` (or pass `[]`) for no tools. An invalid entry fails agent initialization, and so does the retired `config.mcpTools` list of tool set names. The servers in `remote_mcp_servers/` at the repo root are at `http://localhost:8004/livestock/mcp` and `http://localhost:8004/fishing-licence/mcp` when run on their own, and at `http://remote-mcp-servers:8004/...` inside `agentic_ai_backend/docker-compose.yaml`, which is what the local seed profiles use. The agent connects to a server on the first request that needs it; if it is unreachable, that request fails with an error naming the server and URL.
 
 ---
 

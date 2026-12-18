@@ -7,6 +7,8 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from .models import (
+    LEGACY_MCP_TOOLS_KEY,
+    LEGACY_MCP_TOOLS_MESSAGE,
     ClientProfile,
     ConversationAgentConfig,
     FormSupportAgentConfig,
@@ -222,6 +224,13 @@ def validate_client_profiles(raw_profiles: list[dict[str, Any]]) -> None:
             ClientProfile.model_validate(raw_profile)
         except Exception as exc:
             errors.append(f"- {client_id}: {exc}")
+        for subagent in raw_profile.get("subAgents") or []:
+            if (
+                isinstance(subagent, dict)
+                and subagent.get("agentType") == "formSupportAgent"
+                and LEGACY_MCP_TOOLS_KEY in (subagent.get("config") or {})
+            ):
+                errors.append(f"- {client_id}: {LEGACY_MCP_TOOLS_MESSAGE}")
 
     if errors:
         details = "\n".join(errors)

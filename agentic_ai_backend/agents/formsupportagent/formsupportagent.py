@@ -10,7 +10,6 @@ from utils.tenantsettings import (
     AZURE_BLOB_CONNECTION_STRING_ENV,
     AZURE_BLOB_CONTAINER_ENV,
     environment_setting,
-    setting_from_client_config,
     settings_cache_parts,
     top_level_setting_from_client,
 )
@@ -65,7 +64,7 @@ def extract_step_from_query(query):
 from services.formdefinitionservice import FormDefinitionService
 from services.prompttemplateservice import PromptTemplateService
 from utils.blobservice import BlobService
-from local_mcp.toolregistry import connect_tool_sets, resolve_tool_sets
+from local_mcp.toolregistry import connect_mcp_servers, resolve_mcp_servers
 
 def resolve_agent_assets(step_identifier, form_definition_service=None, prompt_template_service=None):
     """
@@ -128,9 +127,9 @@ class FormSupportAgent():
             azure_endpoint=endpoint,
             api_version=api_version,
         )
-        # Tool sets are selected per tenant via client_settings.config.mcpTools and
-        # served by the remote MCP servers (see local_mcp/toolregistry.py).
-        self.mcp_tools = resolve_tool_sets(setting_from_client_config(client_settings, "mcpTools", default=[]))
+        # Tools come from the remote MCP servers listed for this tenant in
+        # client_settings.config.mcpServers (see local_mcp/toolregistry.py).
+        self.mcp_tools = resolve_mcp_servers(client_settings)
         agent_kwargs = {
             "instructions": final_instructions,
             "tools": self.mcp_tools,
@@ -174,7 +173,7 @@ class FormSupportAgent():
 
     async def run(self, userquery, session=None, thread=None):
         active_session = session or thread
-        await connect_tool_sets(self.mcp_tools)
+        await connect_mcp_servers(self.mcp_tools)
         result = await self.agent.run(userquery, session=active_session)
         return result.text
 

@@ -1,76 +1,85 @@
-"""Registry mapping client-profile tool set names to remote MCP servers.
+"""Remote MCP servers for the FormSupportAgent, defined per tenant in its client profile.
 
-A tenant's ClientProfile selects tool sets by name via
-``subAgents[formSupportAgent].config.mcpTools``. Each tool set is a remote MCP
-server reached over Streamable HTTP; the servers live in ``remote_mcp_servers/``
-at the repo root. To add a tool set, add its server there and its entry here.
+A tenant's ClientProfile lists the servers in
+``subAgents[formSupportAgent].config.mcpServers``; each entry has the server's
+``name`` and the ``url`` of its Streamable HTTP endpoint, and optionally
+``requestTimeoutSeconds`` and ``allowedTools``. The entries are validated by
+``clientprofiles.McpServerConfig``. Nothing about the servers is hard-coded
+here: to give a tenant tools, add its server to the profile.
 
-One MCP client per tool set is shared by every FormSupportAgent in the process.
-Agents are cached and evicted per tenant and step; owning the connections here
-instead means an evicted agent never leaks one. A client connects on first use
-(``connect_tool_sets``) and is closed when the server shuts down
-(``close_tool_sets``).
+One MCP client per distinct server definition (name, url, timeout, allowed
+tools) is shared by every FormSupportAgent in the process. Agents are cached
+and evicted per tenant and step; owning the connections here instead means an
+evicted agent never leaks one. A client connects on first use
+(``connect_mcp_servers``) and is closed when the server shuts down
+(``close_mcp_servers``). A definition that changes gets a new client; the old
+one stays open until shutdown.
 """
 
 from __future__ import annotations
 
 import logging
-import os
+from collections.abc import Mapping
+from typing import Any
 
 from agent_framework import MCPStreamableHTTPTool
+from clientprofiles import (
+    LEGACY_MCP_TOOLS_KEY,
+    LEGACY_MCP_TOOLS_MESSAGE,
+    FormSupportAgentConfig,
+    McpServerConfig,
+)
 
 logger = logging.getLogger(__name__)
 
-REMOTE_MCP_SERVERS_URL_ENV = "REMOTE_MCP_SERVERS_URL"
-DEFAULT_REMOTE_MCP_SERVERS_URL = "http://localhost:8004"
-MCP_REQUEST_TIMEOUT_SECONDS = 30
+DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS = 30
 
-# Tool set name -> (MCP server name, endpoint path on the remote MCP servers host).
-TOOL_SETS: dict[str, tuple[str, str]] = {
-    "LIVESTOCK_WATER_CONSUMPTION_TOOLS": ("livestock-water-consumption", "/livestock/mcp"),
-    "FISHING_LICENCE_FEE_CALCULATION_TOOLS": ("bc-fishing-licence-fee", "/fishing-licence/mcp"),
-}
-
-_clients: dict[str, MCPStreamableHTTPTool] = {}
+_ClientKey = tuple[str, str, int, tuple[str, ...] | None]
+_clients: dict[_ClientKey, MCPStreamableHTTPTool] = {}
 
 
-def tool_set_url(tool_set_name: str) -> str:
-    base_url = os.getenv(REMOTE_MCP_SERVERS_URL_ENV) or DEFAULT_REMOTE_MCP_SERVERS_URL
-    return f"{base_url.rstrip('/')}{TOOL_SETS[tool_set_name][1]}"
+def _client_key(server: McpServerConfig) -> _ClientKey:
+    timeout = server.requestTimeoutSeconds or DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS
+    allowed = tuple(server.allowedTools) if server.allowedTools is not None else None
+    return (server.name, server.url, timeout, allowed)
 
 
-def _tool_set_client(tool_set_name: str) -> MCPStreamableHTTPTool:
-    client = _clients.get(tool_set_name)
+def _server_client(server: McpServerConfig) -> MCPStreamableHTTPTool:
+    key = _client_key(server)
+    client = _clients.get(key)
     if client is None:
+        name, url, timeout, allowed = key
         client = MCPStreamableHTTPTool(
-            name=TOOL_SETS[tool_set_name][0],
-            url=tool_set_url(tool_set_name),
+            name=name,
+            url=url,
             load_prompts=False,
-            request_timeout=MCP_REQUEST_TIMEOUT_SECONDS,
+            request_timeout=timeout,
+            allowed_tools=list(allowed) if allowed is not None else None,
         )
-        _clients[tool_set_name] = client
+        _clients[key] = client
     return client
 
 
-def resolve_tool_sets(tool_set_names: list[str] | None) -> list[MCPStreamableHTTPTool]:
-    """Return the MCP clients for the named tool sets, in order, without duplicates.
+def resolve_mcp_servers(client_settings: Mapping[str, Any] | None) -> list[MCPStreamableHTTPTool]:
+    """Return the MCP clients for the servers in ``client_settings.config.mcpServers``, in order.
 
-    The clients are not connected yet: call ``connect_tool_sets`` before running the agent.
+    No servers means no tools. Raises ``ValueError`` for an invalid server list, and
+    for the retired ``config.mcpTools`` key. The clients are not connected yet: call
+    ``connect_mcp_servers`` before running the agent.
     """
-    if isinstance(tool_set_names, str):
-        raise ValueError("client_settings.config.mcpTools must be a list of tool set names.")
+    config = (client_settings or {}).get("config") or {}
+    if config.get(LEGACY_MCP_TOOLS_KEY) is not None:
+        raise ValueError(LEGACY_MCP_TOOLS_MESSAGE)
 
-    unknown = [name for name in tool_set_names or [] if name not in TOOL_SETS]
-    if unknown:
-        raise ValueError(
-            f"Unknown tool set(s) in client_settings.config.mcpTools: {', '.join(unknown)}. "
-            f"Supported: {', '.join(TOOL_SETS)}."
-        )
+    raw_servers = config.get("mcpServers") or []
+    if not isinstance(raw_servers, list):
+        raise ValueError("client_settings.config.mcpServers must be a list of MCP servers.")
 
-    return [_tool_set_client(name) for name in dict.fromkeys(tool_set_names or [])]
+    servers = FormSupportAgentConfig.model_validate({"mcpServers": raw_servers}).mcpServers
+    return [_server_client(server) for server in servers]
 
 
-async def connect_tool_sets(tools: list[MCPStreamableHTTPTool]) -> None:
+async def connect_mcp_servers(tools: list[MCPStreamableHTTPTool]) -> None:
     """Connect the clients that are not connected yet; cheap once they are.
 
     Connecting here, not lazily inside the agent's run, keeps the connection out
@@ -96,7 +105,7 @@ def _root_cause(exc: BaseException) -> BaseException:
     return exc
 
 
-async def close_tool_sets() -> None:
+async def close_mcp_servers() -> None:
     """Close every client opened in this process. Call on server shutdown."""
     clients = list(_clients.values())
     _clients.clear()

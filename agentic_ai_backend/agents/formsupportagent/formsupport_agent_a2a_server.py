@@ -30,7 +30,7 @@ from agents.formsupportagent.models.formsupportmodel import (
 from typing import Union
 from services.formdefinitionservice import FormDefinitionService
 from services.prompttemplateservice import PromptTemplateService
-from local_mcp.toolregistry import close_tool_sets
+from local_mcp.toolregistry import close_mcp_servers
 from utils.blobservice import BlobService
 from utils.tenantsettings import (
     AZURE_BLOB_CONNECTION_STRING_ENV,
@@ -49,8 +49,8 @@ logger = logging.getLogger(__name__)
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     yield
-    # Close the shared remote MCP tool set connections (see local_mcp/toolregistry.py).
-    await close_tool_sets()
+    # Close the shared remote MCP server connections (see local_mcp/toolregistry.py).
+    await close_mcp_servers()
 
 
 # Initialize FastAPI app

@@ -2,7 +2,16 @@
 # Pydantic models for request/response
 
 from pydantic import BaseModel
-from typing import Optional, TypedDict, Union
+from typing import Any, Optional, TypedDict, Union
+
+
+class McpServerSettings(TypedDict, total=False):
+    """One remote MCP server in config.mcpServers; validated by clientprofiles.McpServerConfig."""
+
+    name: str
+    url: str
+    requestTimeoutSeconds: int
+    allowedTools: list[str]
 
 
 class FormSupportAgentConfig(TypedDict, total=False):
@@ -12,9 +21,12 @@ class FormSupportAgentConfig(TypedDict, total=False):
     stepBasedPromptContainer: str
     azureOpenaiChatDeploymentName: str
     azureOpenaiApiVersion: str
-    # Names of remote MCP tool sets to give the agent (see local_mcp/toolregistry.py),
-    # e.g. ["LIVESTOCK_WATER_CONSUMPTION_TOOLS", "FISHING_LICENCE_FEE_CALCULATION_TOOLS"].
-    mcpTools: list[str]
+    # Remote MCP servers whose tools the agent registers (see local_mcp/toolregistry.py), e.g.
+    # [{"name": "livestock-water-consumption", "url": "http://remote-mcp-servers:8004/livestock/mcp"}]
+    mcpServers: list[McpServerSettings]
+    # Retired list of tool set names. Declared only so it reaches local_mcp/toolregistry.py,
+    # which rejects it; pydantic drops undeclared TypedDict keys.
+    mcpTools: list[Any]
 
 
 class FormSupportAgentClientSettings(TypedDict):

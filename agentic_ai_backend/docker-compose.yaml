@@ -38,8 +38,8 @@
       - "8001:8001"
     env_file:
       - ./agents/formsupportagent/.env
-    environment:
-      - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
+    # MCP servers come from each tenant's client profile (config.mcpServers); the local seed
+    # profiles point at the remote-mcp-servers service below.
     depends_on:
       remote-mcp-servers:
         condition: service_started

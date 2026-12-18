@@ -4,10 +4,10 @@ MCP tool sets for the NR AI Form agents, served over **Streamable HTTP** with th
 MCP Python SDK 2.x (`mcp==2.3.0`). They replace the in-process tools the
 FormSupportAgent used to register.
 
-| Tool set (`config.mcpTools`) | MCP server | Endpoint |
+| Tool set | MCP server | Endpoint |
 |---|---|---|
-| `LIVESTOCK_WATER_CONSUMPTION_TOOLS` | `livestock-water-consumption` | `/livestock/mcp` |
-| `FISHING_LICENCE_FEE_CALCULATION_TOOLS` | `bc-fishing-licence-fee` | `/fishing-licence/mcp` |
+| Livestock water consumption | `livestock-water-consumption` | `/livestock/mcp` |
+| Fishing licence fees | `bc-fishing-licence-fee` | `/fishing-licence/mcp` |
 
 `GET /health` is the liveness probe. Default port: **8004**.
 
@@ -36,9 +36,13 @@ uv run python app.py           # http://127.0.0.1:8004
 uv run pytest                  # tests
 ```
 
-The FormSupportAgent finds the servers through `REMOTE_MCP_SERVERS_URL`
-(default `http://localhost:8004`; `http://remote-mcp-servers:8004` in compose).
-To run them with the whole agent stack, use `agentic_ai_backend/docker-compose.yaml`.
+The FormSupportAgent finds the servers in each tenant's client profile:
+`subAgents[formSupportAgent].config.mcpServers` lists a `name` and the full endpoint
+`url` of every server whose tools the tenant gets, e.g.
+`{"name": "livestock-water-consumption", "url": "http://remote-mcp-servers:8004/livestock/mcp"}`
+(see `agentic_ai_backend/agents/formsupportagent/FORM_AGENT_GUIDE.md`). To run them with the
+whole agent stack, use `agentic_ai_backend/docker-compose.yaml`, whose seed profiles point
+at `http://remote-mcp-servers:8004`.
 
 ## Test the endpoints with Docker Compose
 
@@ -135,6 +139,5 @@ Use `curl.exe` in Windows PowerShell 5.1, where `curl` is an alias for
    that registers them on an `MCPServer`. Raise `ValueError` for bad input and
    wrap calls in `invalid_input_as_tool_error()` so the message reaches the model.
 2. Mount it in `MCP_SERVERS` in `app.py`.
-3. Map a tool set name to it in
-   `agentic_ai_backend/agents/formsupportagent/local_mcp/toolregistry.py`.
-4. Select it per tenant in the client profile's `config.mcpTools`.
+3. Give it to a tenant by adding its `name` and endpoint `url` to the client
+   profile's `config.mcpServers`. No agent code changes.

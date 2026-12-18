@@ -11,9 +11,12 @@ from .cosmos_store import CosmosClientProfileStore
 from .exceptions import ClientIdRequiredError, ClientProfileNotFoundError
 from .factory import get_client_profile_store
 from .models import (
+    LEGACY_MCP_TOOLS_KEY,
+    LEGACY_MCP_TOOLS_MESSAGE,
     ClientProfile,
     ConversationAgentConfig,
     FormSupportAgentConfig,
+    McpServerConfig,
     OrchestratorPrompts,
     OrchestratorRuntimeSettings,
     SubAgentConfig,
@@ -46,6 +49,9 @@ __all__ = [
     "ConversationAgentConfig",
     "CosmosClientProfileStore",
     "FormSupportAgentConfig",
+    "LEGACY_MCP_TOOLS_KEY",
+    "LEGACY_MCP_TOOLS_MESSAGE",
+    "McpServerConfig",
     "OrchestratorPrompts",
     "OrchestratorRuntimeSettings",
     "SubAgentConfig",

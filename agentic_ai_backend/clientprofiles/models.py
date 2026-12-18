@@ -9,8 +9,18 @@ adds to every document.
 """
 
 from typing import Any, List, Literal, Optional
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+
+# Before config.mcpServers, tenants picked hard-coded tool sets by name in config.mcpTools.
+# Profile validation rejects it, and the FormSupportAgent refuses it, rather than run without tools.
+LEGACY_MCP_TOOLS_KEY = "mcpTools"
+LEGACY_MCP_TOOLS_MESSAGE = (
+    "formSupportAgent config.mcpTools (tool set names) is no longer supported: "
+    "list the remote MCP servers in config.mcpServers, each with its name and url."
+)
 
 
 def _is_missing(value: Any) -> bool:
@@ -48,6 +58,47 @@ class ConversationAgentConfig(BaseModel):
     agentTemperature: float | None = None
 
 
+class McpServerConfig(BaseModel):
+    """A remote MCP server (Streamable HTTP) whose tools the FormSupportAgent registers."""
+
+    model_config = ConfigDict(extra="allow")
+
+    # Names the MCP client in the agent; unique within a tenant.
+    name: str
+    # Absolute http(s) URL of the server's Streamable HTTP endpoint, e.g.
+    # http://remote-mcp-servers:8004/livestock/mcp
+    url: str
+    # Timeout for each request to the server. Unset: the FormSupportAgent default (30 s).
+    requestTimeoutSeconds: int | None = Field(default=None, gt=0)
+    # Only these tools of the server are given to the agent. Unset: all of them.
+    allowedTools: List[str] | None = None
+
+    @field_validator("name")
+    @classmethod
+    def _name_required(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("name is required")
+        return value
+
+    @field_validator("url")
+    @classmethod
+    def _absolute_http_url(cls, value: str) -> str:
+        value = value.strip()
+        parsed = urlparse(value)
+        if parsed.scheme not in ("http", "https") or not parsed.netloc:
+            raise ValueError(f"url must be an absolute http(s) URL, got {value!r}")
+        return value
+
+    @field_validator("allowedTools")
+    @classmethod
+    def _allowed_tools_not_empty(cls, value: List[str] | None) -> List[str] | None:
+        # The MCP client treats an empty list as "all tools", the opposite of what it reads as.
+        if value is not None and not value:
+            raise ValueError("allowedTools must name at least one tool; omit it to allow all tools")
+        return value
+
+
 class FormSupportAgentConfig(BaseModel):
     """Known form-support config keys; extra keys are preserved for rollout safety."""
 
@@ -57,9 +108,18 @@ class FormSupportAgentConfig(BaseModel):
     stepBasedPromptContainer: str | None = None
     azureOpenaiChatDeploymentName: str | None = None
     azureOpenaiApiVersion: str | None = None
-    # Remote MCP tool set names the FormSupportAgent registers for this tenant
+    # Remote MCP servers whose tools the FormSupportAgent registers for this tenant
     # (see agents/formsupportagent/local_mcp/toolregistry.py). Empty means no tools.
-    mcpTools: List[str] = Field(default_factory=list)
+    mcpServers: List[McpServerConfig] = Field(default_factory=list)
+
+    @field_validator("mcpServers")
+    @classmethod
+    def _unique_server_names(cls, servers: List[McpServerConfig]) -> List[McpServerConfig]:
+        names = [server.name for server in servers]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"mcpServers names must be unique; duplicated: {', '.join(duplicates)}")
+        return servers
 
 
 class OrchestratorRuntimeSettings(BaseModel):
