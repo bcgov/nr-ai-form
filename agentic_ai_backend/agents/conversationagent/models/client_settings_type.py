@@ -31,6 +31,8 @@ class ConversationAgentConfig(TypedDict, total=False):
     azureSearchQueryAnswer: str
     azureSearchQueryAnswerCount: int
     azureSearchQueryLanguage: str
+    # Semantic reranker score cutoff (0-4) in the azure_ai_search tool; 0 = off.
+    azureSearchMinRerankerScore: float
 
     # LLM mode settings
     azureOpenaiChatDeploymentName: str

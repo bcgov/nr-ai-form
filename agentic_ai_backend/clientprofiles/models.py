@@ -42,6 +42,8 @@ class ConversationAgentConfig(BaseModel):
     azureSearchQueryAnswer: str | None = None
     azureSearchQueryAnswerCount: int | None = None
     azureSearchQueryLanguage: str | None = None
+    # Semantic reranker score cutoff (0-4) in the azure_ai_search tool; 0/None = off.
+    azureSearchMinRerankerScore: float | None = None
     azureOpenaiChatDeploymentName: str | None = None
     azureOpenaiApiVersion: str | None = None
     agentMaxTokens: int | None = None

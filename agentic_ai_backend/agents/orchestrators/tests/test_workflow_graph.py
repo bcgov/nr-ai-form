@@ -1,7 +1,9 @@
 import asyncio
 import ast
 import unittest
+from string import Template
 from typing import Any
+from unittest import mock
 
 from agent_framework import Executor, WorkflowBuilder, WorkflowContext, handler
 from agent_framework._workflows._message_utils import normalize_messages_input
@@ -201,6 +203,70 @@ class AggregatorGracefulDeclineTests(unittest.TestCase):
         asyncio.run(aggregator._aggregate([], ctx))
 
         self.assertEqual(ctx.outputs[0][0]["response"], Aggregator.FIRST_ATTEMPT_FALLBACK)
+
+
+class _FakeCompletions:
+    """Records the messages sent to the merge LLM and returns a fixed reply."""
+
+    def __init__(self):
+        self.sent_messages: list[dict[str, str]] = []
+
+    async def create(self, **kwargs):
+        self.sent_messages = kwargs["messages"]
+        message = type("Msg", (), {"content": "merged answer"})()
+        choice = type("Choice", (), {"message": message})()
+        return type("Completion", (), {"choices": [choice]})()
+
+
+class AggregatorUserQueryTests(unittest.TestCase):
+    """The merge prompt receives the current turn's question as $user_query."""
+
+    def _run_turn(self, template_text: str) -> str:
+        completions = _FakeCompletions()
+        fake_client = type("Client", (), {"chat": type("Chat", (), {"completions": completions})()})()
+        aggregator = Aggregator(id="Aggregator", name="Aggregator", instructions="")
+        ctx = _RecordingContext()
+        task = IntentListModel(
+            intents=[
+                IntentModel(confidence=9, targetagent="ConversationAgentA2A", query="Am I eligible?"),
+                IntentModel(confidence=9, targetagent="FormSupportAgentA2A", query="Am I eligible?"),
+            ]
+        )
+
+        with mock.patch(
+            "workflowcomponents.aggregator.openai_common_settings",
+            return_value=("key", "https://example", "deployment", "2024-01-01"),
+        ), mock.patch.object(
+            aggregator, "_get_or_create_client", return_value=fake_client
+        ), mock.patch.object(
+            aggregator, "_aggregator_system_prompt", return_value="system"
+        ), mock.patch.object(
+            aggregator, "_aggregator_user_prompt_template", return_value=Template(template_text)
+        ):
+            asyncio.run(aggregator.handle_intent(task, ctx))
+            asyncio.run(aggregator.handle_result(
+                {"source": "ConversationAgentA2A", "response": "Here is your answer."}, ctx
+            ))
+            asyncio.run(aggregator.handle_result(
+                {
+                    "source": "FormSupportAgentA2A",
+                    "response": {"suggestedvalue": "yes", "type": "radio"},
+                    "step_number": "step2-Eligibility",
+                },
+                ctx,
+            ))
+
+        self.assertEqual(ctx.outputs[0][0]["response"], "merged answer")
+        return completions.sent_messages[1]["content"]
+
+    def test_user_query_is_substituted_into_merge_prompt(self):
+        user_prompt = self._run_turn("Question: $user_query\nConv: $conversation_text")
+        self.assertIn("Question: Am I eligible?", user_prompt)
+        self.assertIn("Conv: Here is your answer.", user_prompt)
+
+    def test_template_without_placeholder_is_unchanged(self):
+        user_prompt = self._run_turn("Conv: $conversation_text")
+        self.assertEqual(user_prompt, "Conv: Here is your answer.")
 
 
 class WorkflowGraphTests(unittest.TestCase):
