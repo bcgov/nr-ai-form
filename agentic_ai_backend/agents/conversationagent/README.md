@@ -201,6 +201,7 @@ Check:
 2. The knowledge base name in `.env` matches your Azure resource
 3. The search API key has read permissions
 4. The query matches indexed content
+5. In `llm` mode, the `azure_ai_search` tool returns `No results found.` when no document is kept, so the agent's `Not found` rule applies (a `Total count` line alone is not a result). If `azureSearchMinRerankerScore` is set (0-4, default 0 = off), results whose semantic reranker score is below it are dropped first; it needs `azureSearchQueryType: semantic`, because only semantic queries return a reranker score. The tool logs `kept N, dropped M` for each search, so you can tune the cutoff from the logs.
 
 ### Invalid `max output size`
 

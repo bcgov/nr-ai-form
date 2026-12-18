@@ -67,6 +67,11 @@ class Aggregator(Executor):
         self._runtime_settings = runtime_settings
         self._expected_count: int = 0
         self._buffered: list[Any] = []
+        # The user's question for the current turn (step prefix already
+        # removed by the dispatcher). Saved in handle_intent and passed to the
+        # merge prompt as $user_query, so the LLM knows what it is answering.
+        # Stays "" on the legacy fan-in path, which never sees the intent.
+        self._current_query: str = ""
         self._client: AsyncAzureOpenAI | None = None
         self._client_signature: tuple | None = None
         # Enabled executor ids for this tenant; used to reject dispatcher choices
@@ -172,6 +177,9 @@ class Aggregator(Executor):
     @handler
     async def handle_intent(self, task: IntentListModel, ctx: WorkflowContext[Never, list[Any]]) -> None:
         """Reset state for a new turn and learn how many executor results to wait for."""
+        # Every intent carries the same normalized query, so the first is enough.
+        self._current_query = task.intents[0].query if task.intents else ""
+
         if task.category is not None:
             # Fixed out-of-scope/edge-case bucket (see EdgeCaseCategory): no
             # sub-agent is invoked for this turn (orchestratoragent.py skips
@@ -306,7 +314,10 @@ class Aggregator(Executor):
 
                 system_prompt = self._aggregator_system_prompt()
 
+                # Tenant user.md opts in by adding a $user_query placeholder;
+                # templates without it are unaffected.
                 user_prompt = self._aggregator_user_prompt_template().safe_substitute(
+                    user_query=self._current_query,
                     conversation_text=conversation_text,
                     form_text=form_text,
                     form_step=form_step,
