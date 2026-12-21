@@ -36,13 +36,18 @@ def test_health(client):
         "servers": {
             "livestock-water-consumption": "/livestock/mcp",
             "bc-fishing-licence-fee": "/fishing-licence/mcp",
+            "bc-agriculture-calculator": "/bc-agriculture-calc/mcp",
         },
     }
 
 
 @pytest.mark.parametrize(
     ("path", "server_name"),
-    [("/livestock/mcp", "livestock-water-consumption"), ("/fishing-licence/mcp", "bc-fishing-licence-fee")],
+    [
+        ("/livestock/mcp", "livestock-water-consumption"),
+        ("/fishing-licence/mcp", "bc-fishing-licence-fee"),
+        ("/bc-agriculture-calc/mcp", "bc-agriculture-calculator"),
+    ],
 )
 def test_streamable_http_initialize_is_stateless_json(client, path, server_name):
     response = client.post(path, json=INITIALIZE, headers=MCP_HEADERS)

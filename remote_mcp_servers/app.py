@@ -2,14 +2,16 @@
 
 Each tool set is its own MCP server, mounted under one ASGI app:
 
-    /livestock/mcp         LIVESTOCK_WATER_CONSUMPTION_TOOLS
-    /fishing-licence/mcp   FISHING_LICENCE_FEE_CALCULATION_TOOLS
-    /health                liveness probe
+    /livestock/mcp             LIVESTOCK_WATER_CONSUMPTION_TOOLS
+    /fishing-licence/mcp       FISHING_LICENCE_FEE_CALCULATION_TOOLS
+    /bc-agriculture-calc/mcp   parcel irrigation water demand (needs the bcwatercalc
+                               database; its own readiness probe is
+                               /bc-agriculture-calc/health)
+    /health                    liveness probe
 
 The servers run stateless with JSON responses: every request stands alone, so
 replicas can scale out behind a load balancer with no session affinity, and a
-restart does not invalidate clients. The tools are pure calculations, so they
-need no per-session state.
+restart does not invalidate clients. No tool needs per-session state.
 
 Run locally:  uv run python app.py
 """
@@ -29,6 +31,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
+from bc_agriculture_calc.server import mcp as bc_agriculture_calc_mcp
 from fishing_licence.server import mcp as fishing_licence_mcp
 from livestock.server import mcp as livestock_mcp
 
@@ -45,6 +48,7 @@ DEFAULT_PORT = 8004
 MCP_SERVERS: dict[str, MCPServer] = {
     "/livestock": livestock_mcp,
     "/fishing-licence": fishing_licence_mcp,
+    "/bc-agriculture-calc": bc_agriculture_calc_mcp,
 }
 
 

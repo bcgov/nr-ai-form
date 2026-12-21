@@ -8,6 +8,8 @@
 #
 # `run` exits with the test's status (non-zero if any check fails).
 # REMOTE_MCP_SERVERS_PORT changes the host port (default 8004).
+# CHECK_BC_AGRICULTURE_DB=1 adds the BC Agriculture Calculator checks that need the
+# bcwatercalc database (start it first from the bcwatercalc project: docker compose up -d --wait db).
 name: remote-mcp-servers
 
 services:
@@ -17,6 +19,13 @@ services:
       - "${REMOTE_MCP_SERVERS_PORT:-8004}:8004"
     environment:
       - MCP_ALLOWED_HOSTS=remote-mcp-servers:8004,localhost:*,127.0.0.1:*
+      # BC Agriculture Calculator: the bcwatercalc database, through the port its stack publishes on the host.
+      - BCWATERCALC_DB_HOST=${BCWATERCALC_DB_HOST:-host.docker.internal}
+      - BCWATERCALC_DB_PORT=${BCWATERCALC_DB_PORT:-5432}
+      - BCWATERCALC_DB_PASSWORD=${BCWATERCALC_DB_PASSWORD:-awlc}
+    # Docker Desktop defines host.docker.internal already; this adds it on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8004/health', timeout=2)"]
       interval: 5s
@@ -35,6 +44,7 @@ services:
       - MCP_CLIENT=agent-framework
       - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
       - CHECK_HOST_ALLOWLIST=1
+      - CHECK_BC_AGRICULTURE_DB=${CHECK_BC_AGRICULTURE_DB:-0}
     depends_on:
       remote-mcp-servers:
         condition: service_healthy
@@ -50,6 +60,7 @@ services:
       - MCP_CLIENT=mcp-latest
       - REMOTE_MCP_SERVERS_URL=http://remote-mcp-servers:8004
       - CHECK_HOST_ALLOWLIST=1
+      - CHECK_BC_AGRICULTURE_DB=${CHECK_BC_AGRICULTURE_DB:-0}
     depends_on:
       remote-mcp-servers:
         condition: service_healthy

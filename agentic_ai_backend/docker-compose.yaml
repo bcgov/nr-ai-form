@@ -53,6 +53,14 @@
       - "8004:8004"
     environment:
       - MCP_ALLOWED_HOSTS=remote-mcp-servers:8004,localhost:8004,127.0.0.1:8004
+      # BC Agriculture Calculator (/bc-agriculture-calc/mcp): the bcwatercalc database, through the
+      # port its own stack publishes on the host. The other tool sets work without it.
+      - BCWATERCALC_DB_HOST=${BCWATERCALC_DB_HOST:-host.docker.internal}
+      - BCWATERCALC_DB_PORT=${BCWATERCALC_DB_PORT:-5432}
+      - BCWATERCALC_DB_PASSWORD=${BCWATERCALC_DB_PASSWORD:-awlc}
+    # Docker Desktop defines host.docker.internal already; this adds it on Linux.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
 
   api-backend:

@@ -7,3 +7,11 @@ LOG_LEVEL="info"
 # Unset: protection is on (localhost only) when HOST is a loopback address and off
 # when HOST is 0.0.0.0. ":*" matches any port.
 # MCP_ALLOWED_HOSTS="remote-mcp-servers:8004,localhost:*"
+
+# BC Agriculture Calculator (/bc-agriculture-calc/mcp): the bcwatercalc database.
+# Defaults shown; the compose files set BCWATERCALC_DB_HOST=host.docker.internal.
+# BCWATERCALC_DB_HOST="localhost"
+# BCWATERCALC_DB_PORT="5432"
+# BCWATERCALC_DB_NAME="bcwatercalc"
+# BCWATERCALC_DB_USER="awlc"
+# BCWATERCALC_DB_PASSWORD="awlc"

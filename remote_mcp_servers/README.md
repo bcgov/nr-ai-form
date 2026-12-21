@@ -2,19 +2,20 @@
 
 MCP tool sets for the NR AI Form agents, served over **Streamable HTTP** with the
 MCP Python SDK 2.x (`mcp==2.3.0`). They replace the in-process tools the
-FormSupportAgent used to register.
+FormSupportAgent used to register, and add the BC Agriculture Calculator.
 
 | Tool set | MCP server | Endpoint |
 |---|---|---|
 | Livestock water consumption | `livestock-water-consumption` | `/livestock/mcp` |
 | Fishing licence fees | `bc-fishing-licence-fee` | `/fishing-licence/mcp` |
+| Parcel irrigation water demand ([BC Agriculture Calculator](#bc-agriculture-calculator)) | `bc-agriculture-calculator` | `/bc-agriculture-calc/mcp` |
 
 `GET /health` is the liveness probe. Default port: **8004**.
 
-Tool names, arguments and descriptions are the ones the agent used in-process,
-so prompts keep working. Calculator input errors (an unsupported livestock type,
-an invalid residency...) are returned to the model as tool errors with their
-message, so it can correct its arguments.
+Livestock and fishing licence tool names, arguments and descriptions are the ones
+the agent used in-process, so prompts keep working. Calculator input errors (an
+unsupported livestock type, an invalid residency, an unknown crop...) are returned
+to the model as tool errors with their message, so it can correct its arguments.
 
 ## How it runs
 
@@ -27,6 +28,10 @@ message, so it can correct its arguments.
   uses, and the stateless 2026-07-28 revision.
 - **No auth.** Expose it on private networking only (internal ingress), like the
   agents themselves.
+- **Pure calculations, except one.** Livestock and fishing licence use only
+  their bundled rate tables. The BC Agriculture Calculator needs a database and
+  internet access (see [below](#bc-agriculture-calculator)). `/health` doesn't
+  check them, so the other tool sets keep serving when they are down.
 
 ## Run
 
@@ -73,6 +78,11 @@ The checks cover:
 - Error messages reaching the client.
 - 20 concurrent calls.
 
+The BC Agriculture Calculator checks that need its database and ParcelMap BC are
+skipped unless you start the bcwatercalc database and set
+`CHECK_BC_AGRICULTURE_DB=1` (e.g. `$env:CHECK_BC_AGRICULTURE_DB = "1"` before
+`docker compose run`).
+
 Set `REMOTE_MCP_SERVERS_PORT` to publish on a host port other than 8004.
 
 To run the tests against servers running elsewhere (e.g. a deployed environment
@@ -97,6 +107,7 @@ the server rejects browser `Origin` headers (403) and sends no CORS headers.
 ```powershell
 claude mcp add --transport http livestock http://localhost:8004/livestock/mcp
 claude mcp add --transport http fishing-licence http://localhost:8004/fishing-licence/mcp
+claude mcp add --transport http bc-agriculture-calculator http://localhost:8004/bc-agriculture-calc/mcp
 ```
 
 **PowerShell** (stateless, so a single `tools/list` or `tools/call` POST works
@@ -132,12 +143,56 @@ Use `curl.exe` in Windows PowerShell 5.1, where `curl` is an alias for
 | `PORT` | `8004` | |
 | `LOG_LEVEL` | `info` | uvicorn log level |
 | `MCP_ALLOWED_HOSTS` | unset | Comma-separated Host allowlist (DNS rebinding protection). Unset: on for loopback binds, off for `0.0.0.0` |
+| `BCWATERCALC_DB_HOST` / `BCWATERCALC_DB_PORT` | `localhost` / `5432` | BC Agriculture Calculator: the bcwatercalc database. The compose files set `host.docker.internal` |
+| `BCWATERCALC_DB_NAME` / `BCWATERCALC_DB_USER` / `BCWATERCALC_DB_PASSWORD` | `bcwatercalc` / `awlc` / `awlc` | Database and its read-only role |
+| `BCWATERCALC_DB_STATEMENT_TIMEOUT_MS` | `120000` | Per-query timeout |
+| `PARCELMAP_WFS_URL` | `https://openmaps.gov.bc.ca/geo/pub/ows` | ParcelMap BC WFS used for parcel lookups |
+| `PARCELMAP_TIMEOUT_S` | `60` | ParcelMap BC request timeout |
+
+## BC Agriculture Calculator
+
+Estimates the irrigation water demand of a BC land parcel, as the BC Agriculture
+Water Calculator does. It looks the parcel up in ParcelMap BC by PID (or a point
+inside it), then runs the `water_demand` SQL functions in the bcwatercalc
+database. Results are modelled irrigation demand, not metered water use.
+
+It was moved here from the bcwatercalc project's `mcp-server` folder
+(`bc-water-calc.src.2026-09-14`), where it ran on its own on port 8090. The tools
+are unchanged. Its settings are now prefixed `BCWATERCALC_DB_*`, because one
+process serves every tool set.
+
+| Tool | What it does |
+|------|--------------|
+| `calculate_parcel_water_demand` | Water demand for a parcel by `pid` or `longitude`/`latitude`: parcel details, inputs used, totals (m³, litres, US gallons, acre-feet, applied depth, irrigation days, peak flow) and a month-by-month breakdown. Optional: `crop`, `irrigation`, `soil`, `cover_crop`, `months` (e.g. `"Jun-Sep"`), `season_start_day`/`season_end_day`, `year`, `irrigated_area_m2`, `method` (`point` or `weighted`). |
+| `lookup_parcel` | Parcel details from ParcelMap BC by `pid` or `longitude`/`latitude`; `include_geometry` adds the outline as GeoJSON. |
+| `list_crop_irrigation_soil_types` | Valid crop, irrigation and soil values with their conversion factors. |
+
+What it needs:
+
+- **The bcwatercalc database**: PostgreSQL with PostGIS, the
+  `awdm_water_license_values` climate data and the `water_demand` schema
+  (bcwatercalc's `db/init/03-water-demand.sql`). Locally, start it from the
+  bcwatercalc project with `docker compose up -d --wait db`. It publishes
+  `localhost:5432`, which the compose files here reach as
+  `host.docker.internal:5432`.
+- **Internet access** to `openmaps.gov.bc.ca`, for parcel lookups.
+
+`GET /bc-agriculture-calc/health` is its readiness check. It returns 200 when the
+database and the `water_demand` schema answer, and 503 with the reason otherwise.
+A tool call made while the database is down returns a tool error that names the
+problem.
+
+A calculation makes one ParcelMap BC request and a few database queries, and
+usually answers in a few seconds. The tools are synchronous, so the SDK runs them
+in worker threads and they don't hold up the other tool sets.
 
 ## Adding a tool set
 
 1. Add a package here with a `calculator.py` (plain functions) and a `server.py`
    that registers them on an `MCPServer`. Raise `ValueError` for bad input and
-   wrap calls in `invalid_input_as_tool_error()` so the message reaches the model.
+   wrap calls in `invalid_input_as_tool_error()` so the message reaches the model
+   (or raise your own error type and turn it into a `ToolError`, as
+   `bc_agriculture_calc/server.py` does).
 2. Mount it in `MCP_SERVERS` in `app.py`.
 3. Give it to a tenant by adding its `name` and endpoint `url` to the client
    profile's `config.mcpServers`. No agent code changes.

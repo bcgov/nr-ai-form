@@ -8,6 +8,10 @@ MCP_CLIENT picks the client under test:
 Checks compare results with the calculators' own arithmetic rather than fixed
 totals, so updating calc.json or rates.json does not break them.
 Prints one PASS/FAIL line per check and exits 1 if any check fails.
+
+The BC Agriculture Calculator needs the bcwatercalc database and ParcelMap BC
+(internet). Its checks that reach them run only with CHECK_BC_AGRICULTURE_DB=1;
+the others run always.
 """
 
 from __future__ import annotations
@@ -25,10 +29,12 @@ warnings.filterwarnings("ignore", message=r"\[.*\] .* is experimental")
 BASE_URL = os.getenv("REMOTE_MCP_SERVERS_URL", "http://localhost:8004").rstrip("/")
 MCP_CLIENT = os.getenv("MCP_CLIENT", "agent-framework")
 CHECK_HOST_ALLOWLIST = os.getenv("CHECK_HOST_ALLOWLIST") == "1"
+CHECK_BC_AGRICULTURE_DB = os.getenv("CHECK_BC_AGRICULTURE_DB") == "1"
 
 SERVERS = {
     "livestock-water-consumption": "/livestock/mcp",
     "bc-fishing-licence-fee": "/fishing-licence/mcp",
+    "bc-agriculture-calculator": "/bc-agriculture-calc/mcp",
 }
 LIVESTOCK_TOOLS = {
     "calculate_livestock_water_consumption_days",
@@ -39,6 +45,8 @@ LIVESTOCK_TOOLS = {
     "list_supported_livestock_types",
 }
 FISHING_LICENCE_TOOLS = {"calculate_fishing_licence_fee", "get_fishing_licence_fee_schedule"}
+BC_AGRICULTURE_TOOLS = {"calculate_parcel_water_demand", "lookup_parcel", "list_crop_irrigation_soil_types"}
+BC_AGRICULTURE_PID = "002-087-651"  # the example parcel in the tool descriptions
 INITIALIZE = {
     "jsonrpc": "2.0",
     "id": 1,
@@ -280,6 +288,51 @@ async def fishing_licence_checks(client):
     await check("fishing licence: invalid residency message reaches client", invalid_residency_message)
 
 
+async def bc_agriculture_checks(client):
+    async def tools_listed():
+        assert await client.tool_names() == BC_AGRICULTURE_TOOLS
+
+    async def invalid_month_message():
+        # Rejected before the database or ParcelMap BC is reached.
+        text = await error_text(client, "calculate_parcel_water_demand", {"pid": BC_AGRICULTURE_PID, "months": "Smarch"})
+        assert "Unknown month 'Smarch'" in text, text
+
+    async def database_ready():
+        status, _, body = http("GET", "/bc-agriculture-calc/health")
+        assert status == 200, f"status {status}: {body[:300]}"
+
+    async def types_listed():
+        payload = await ok_json(client, "list_crop_irrigation_soil_types", {})
+        assert all(payload[key] for key in ("crops", "irrigation_types", "soil_types")), payload
+
+    async def water_demand_adds_up():
+        payload = await ok_json(
+            client,
+            "calculate_parcel_water_demand",
+            {"pid": BC_AGRICULTURE_PID, "months": "Jun-Sep", "crop": "Apple", "irrigation": "Drip"},
+        )
+        totals, months = payload["water_demand"], payload["by_month"]
+        assert [m["month"] for m in months] == ["June", "July", "August", "September"], months
+        assert (payload["inputs"]["crop"], payload["inputs"]["irrigation"]) == ("Apple", "Drip"), payload["inputs"]
+        # Months and total are each rounded to 0.1 m3.
+        assert abs(totals["water_m3"] - sum(m["water_m3"] for m in months)) <= 0.05 * (len(months) + 1), payload
+        assert abs(totals["water_litres"] - totals["water_m3"] * 1000) <= 50, totals
+
+    async def unknown_crop_message():
+        text = await error_text(client, "calculate_parcel_water_demand", {"pid": BC_AGRICULTURE_PID, "crop": "Kiwi-Banana"})
+        assert "Unknown crop type 'Kiwi-Banana'" in text, text
+
+    await check("bc agriculture: tools listed", tools_listed)
+    await check("bc agriculture: invalid month message reaches client", invalid_month_message)
+    if not CHECK_BC_AGRICULTURE_DB:
+        print("SKIP  bc agriculture: database checks (set CHECK_BC_AGRICULTURE_DB=1 with the database running)", flush=True)
+        return
+    await check("bc agriculture: /bc-agriculture-calc/health (database)", database_ready)
+    await check("bc agriculture: crop, irrigation and soil types", types_listed)
+    await check("bc agriculture: parcel water demand adds up", water_demand_adds_up)
+    await check("bc agriculture: unknown crop message reaches client", unknown_crop_message)
+
+
 async def with_client(server_name, checks):
     client_class = CLIENTS[MCP_CLIENT]
     url = f"{BASE_URL}{SERVERS[server_name]}"
@@ -305,6 +358,7 @@ async def main():
 
     await with_client("livestock-water-consumption", livestock_checks)
     await with_client("bc-fishing-licence-fee", fishing_licence_checks)
+    await with_client("bc-agriculture-calculator", bc_agriculture_checks)
 
     print(f"\n{'FAILED' if failures else 'OK'}: {failures} failure(s)", flush=True)
     sys.exit(1 if failures else 0)
