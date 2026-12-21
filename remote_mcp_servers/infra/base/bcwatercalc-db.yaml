@@ -1,0 +1,130 @@
+# bcwatercalc PostGIS database for the BC Agriculture Calculator.
+#
+# First start (empty PVC): the image restores its 1 GB pg_dump backup into ~7 GB
+# (about 2 minutes in 1dca6b-dev; the startup probe allows 90); the database only
+# accepts TCP connections once that has finished. If that first start is interrupted, the data directory
+# is left half-restored: scale to 0, delete the PVC (data-bcwatercalc-db-0) and
+# scale back to 1 to restore again. The data is read-only reference data that the
+# image can always restore, so the PVC needs no backups.
+#
+# Passwords come from the bcwatercalc-db Secret (see ../README.md). They are only
+# applied when the data directory is created.
+apiVersion: v1
+kind: Service
+metadata:
+  name: bcwatercalc-db
+  labels:
+    app.kubernetes.io/name: bcwatercalc-db
+spec:
+  # Headless: the StatefulSet's governing service; resolves to the database pod.
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: bcwatercalc-db
+  ports:
+    - name: postgres
+      port: 5432
+      targetPort: postgres
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: bcwatercalc-db
+  labels:
+    app.kubernetes.io/name: bcwatercalc-db
+    app.kubernetes.io/component: database
+  annotations:
+    app.openshift.io/runtime: postgresql
+spec:
+  serviceName: bcwatercalc-db
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: bcwatercalc-db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: bcwatercalc-db
+    spec:
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: bcwatercalc-db
+          # Replaced per environment by the overlay: <tools>/bcwatercalc-db:<env>.
+          image: bcwatercalc-db
+          imagePullPolicy: Always
+          ports:
+            - name: postgres
+              containerPort: 5432
+          env:
+            # PGDATA (a subfolder of the PVC mount) comes from the image.
+            - name: POSTGRES_DB
+              value: bcwatercalc
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bcwatercalc-db
+                  key: postgres-password
+            # The read-only role the MCP server connects as.
+            - name: AWLC_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bcwatercalc-db
+                  key: awlc-password
+          # TCP, which only opens once the first-start restore has finished:
+          # allow up to 90 minutes before the container is restarted.
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bcwatercalc"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 540
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bcwatercalc"]
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            exec:
+              command: ["pg_isready", "-h", "127.0.0.1", "-U", "postgres", "-d", "bcwatercalc"]
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+            - name: dshm
+              mountPath: /dev/shm
+      volumes:
+        # The default 64 MB /dev/shm is too small for parallel queries on the
+        # 46M-row precipitation table.
+        - name: dshm
+          emptyDir:
+            medium: Memory
+            sizeLimit: 256Mi
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        labels:
+          app.kubernetes.io/name: bcwatercalc-db
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: netapp-block-standard
+        resources:
+          requests:
+            # ~7.1 GB restored, plus WAL during the restore and room to grow.
+            storage: 20Gi

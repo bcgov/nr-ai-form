@@ -49,6 +49,9 @@ The FormSupportAgent finds the servers in each tenant's client profile:
 whole agent stack, use `agentic_ai_backend/docker-compose.yaml`, whose seed profiles point
 at `http://remote-mcp-servers:8004`.
 
+To deploy on OpenShift (BuildConfigs in the tools namespace, dev/test/prod
+deployments and the PostGIS database), see [infra/README.md](infra/README.md).
+
 ## Test the endpoints with Docker Compose
 
 `docker-compose.yaml` here runs the servers on their own, plus one-shot endpoint

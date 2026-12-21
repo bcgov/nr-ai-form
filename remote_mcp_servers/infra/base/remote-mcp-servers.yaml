@@ -1,0 +1,103 @@
+# The remote MCP servers: one process serving the three tool sets (Streamable HTTP).
+#   /livestock/mcp             livestock-water-consumption
+#   /fishing-licence/mcp       bc-fishing-licence-fee
+#   /bc-agriculture-calc/mcp   bc-agriculture-calculator (needs bcwatercalc-db)
+#   /health                    liveness; /bc-agriculture-calc/health checks the database
+#
+# Stateless, so it scales out with no session affinity.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: remote-mcp-servers
+  labels:
+    app.kubernetes.io/name: remote-mcp-servers
+    app.kubernetes.io/component: mcp-server
+  annotations:
+    # Topology view: draws the link to the database.
+    app.openshift.io/connects-to: '[{"apiVersion":"apps/v1","kind":"StatefulSet","name":"bcwatercalc-db"}]'
+spec:
+  replicas: 1
+  revisionHistoryLimit: 5
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: remote-mcp-servers
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: remote-mcp-servers
+    spec:
+      containers:
+        - name: remote-mcp-servers
+          # Replaced per environment by the overlay: <tools>/remote-mcp-servers:<env>.
+          image: remote-mcp-servers
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8004
+          env:
+            # HOST=0.0.0.0 and PORT=8004 come from the image.
+            - name: LOG_LEVEL
+              value: info
+            - name: BCWATERCALC_DB_HOST
+              value: bcwatercalc-db
+            - name: BCWATERCALC_DB_PORT
+              value: "5432"
+            - name: BCWATERCALC_DB_USER
+              value: awlc
+            - name: BCWATERCALC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: bcwatercalc-db
+                  key: awlc-password
+          # /health does not touch the database, so livestock and fishing licence
+          # keep serving while it is down or still restoring.
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 50m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            runAsNonRoot: true
+            capabilities:
+              drop: ["ALL"]
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: remote-mcp-servers
+  labels:
+    app.kubernetes.io/name: remote-mcp-servers
+spec:
+  selector:
+    app.kubernetes.io/name: remote-mcp-servers
+  ports:
+    - name: http
+      port: 8004
+      targetPort: http
+# No Route: the servers have no authentication, and the agents run in the same
+# namespace, so they stay on the cluster network. See ../README.md for testing
+# through `oc port-forward`.

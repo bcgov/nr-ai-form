@@ -1,0 +1,2 @@
+# The pg_dump backup (~1 GB) is uploaded by build.sh, never committed.
+*.backup

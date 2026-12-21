@@ -8,3 +8,4 @@ Dockerfile
 uv.lock
 endpoint_tests
 docker-compose.yaml
+infra

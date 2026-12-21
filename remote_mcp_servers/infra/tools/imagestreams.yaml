@@ -1,0 +1,14 @@
+# Tags: dev (written by the builds), test and prod (written by `oc tag`).
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: remote-mcp-servers
+  labels:
+    app.kubernetes.io/name: remote-mcp-servers
+---
+apiVersion: image.openshift.io/v1
+kind: ImageStream
+metadata:
+  name: bcwatercalc-db
+  labels:
+    app.kubernetes.io/name: bcwatercalc-db

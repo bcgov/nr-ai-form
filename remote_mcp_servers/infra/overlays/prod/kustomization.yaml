@@ -1,0 +1,46 @@
+# prod: deploys the :prod images from the tools namespace, and rolls out again
+# whenever `oc tag` moves :prod (builds only write :dev).
+#
+#   oc apply -k remote_mcp_servers/infra/overlays/prod
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: 1dca6b-prod
+
+resources:
+  - ../../base
+
+# Two replicas, so a rollout or node drain never takes the servers down.
+replicas:
+  - name: remote-mcp-servers
+    count: 2
+
+images:
+  - name: remote-mcp-servers
+    newName: image-registry.openshift-image-registry.svc:5000/1dca6b-tools/remote-mcp-servers
+    newTag: prod
+  - name: bcwatercalc-db
+    newName: image-registry.openshift-image-registry.svc:5000/1dca6b-tools/bcwatercalc-db
+    newTag: prod
+
+patches:
+  - target:
+      kind: Deployment
+      name: remote-mcp-servers
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: remote-mcp-servers
+        annotations:
+          image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"remote-mcp-servers:prod","namespace":"1dca6b-tools"},"fieldPath":"spec.template.spec.containers[?(@.name==\"remote-mcp-servers\")].image"}]'
+  - target:
+      kind: StatefulSet
+      name: bcwatercalc-db
+    patch: |-
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata:
+        name: bcwatercalc-db
+        annotations:
+          image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"bcwatercalc-db:prod","namespace":"1dca6b-tools"},"fieldPath":"spec.template.spec.containers[?(@.name==\"bcwatercalc-db\")].image"}]'

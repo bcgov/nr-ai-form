@@ -1,0 +1,69 @@
+# remote-mcp-servers: the three MCP servers (livestock, fishing licence, BC
+# Agriculture Calculator) in one image, built from git with remote_mcp_servers/Dockerfile.
+#
+#   oc start-build remote-mcp-servers -n 1dca6b-tools --follow
+#   oc start-build remote-mcp-servers -n 1dca6b-tools --follow --commit=<branch or sha>
+#
+# The image runs as OpenShift's arbitrary UID: it only reads /app.
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: remote-mcp-servers
+  labels:
+    app.kubernetes.io/name: remote-mcp-servers
+spec:
+  runPolicy: Serial
+  source:
+    type: Git
+    git:
+      uri: https://github.com/bcgov/nr-ai-form.git
+      ref: master
+    contextDir: remote_mcp_servers
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: remote-mcp-servers:dev
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  successfulBuildsHistoryLimit: 5
+  failedBuildsHistoryLimit: 5
+---
+# bcwatercalc-db: PostGIS with the bcwatercalc data, for the BC Agriculture
+# Calculator. A binary build, because the 1 GB pg_dump backup it bakes in is not
+# in git: run ../bcwatercalc-db/build.sh, which uploads that folder plus the backup.
+apiVersion: build.openshift.io/v1
+kind: BuildConfig
+metadata:
+  name: bcwatercalc-db
+  labels:
+    app.kubernetes.io/name: bcwatercalc-db
+spec:
+  runPolicy: Serial
+  source:
+    type: Binary
+  strategy:
+    type: Docker
+    dockerStrategy:
+      dockerfilePath: Dockerfile
+  output:
+    to:
+      kind: ImageStreamTag
+      name: bcwatercalc-db:dev
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  successfulBuildsHistoryLimit: 3
+  failedBuildsHistoryLimit: 3

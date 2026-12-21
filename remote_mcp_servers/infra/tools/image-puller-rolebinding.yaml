@@ -1,0 +1,20 @@
+# Lets the dev, test and prod namespaces pull images from the tools namespace and
+# follow its image stream tags (the deployments' image.openshift.io/triggers).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: remote-mcp-servers-image-pullers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: system:image-puller
+subjects:
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:1dca6b-dev
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:1dca6b-test
+  - apiGroup: rbac.authorization.k8s.io
+    kind: Group
+    name: system:serviceaccounts:1dca6b-prod

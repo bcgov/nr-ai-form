@@ -1,0 +1,18 @@
+# Tools namespace: image streams and builds for the remote MCP servers and their
+# PostGIS database. Images are built as :dev and promoted with `oc tag` to :test
+# and :prod; the dev, test and prod namespaces deploy those tags (../overlays).
+#
+#   oc apply -k remote_mcp_servers/infra/tools
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: 1dca6b-tools
+
+resources:
+  - imagestreams.yaml
+  - buildconfigs.yaml
+  - image-puller-rolebinding.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: nr-ai-form

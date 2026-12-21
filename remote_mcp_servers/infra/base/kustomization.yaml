@@ -1,0 +1,16 @@
+# Shared by the dev, test and prod overlays, which set the namespace and the
+# image tags.
+#
+# No NetworkPolicies here: the 1dca6b namespaces already have namespace-wide
+# allow-same-namespace and allow-from-openshift-ingress policies, which let the
+# agents reach the MCP servers and the MCP servers reach the database.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - remote-mcp-servers.yaml
+  - bcwatercalc-db.yaml
+
+labels:
+  - pairs:
+      app.kubernetes.io/part-of: nr-ai-form
