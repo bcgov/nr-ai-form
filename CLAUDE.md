@@ -8,6 +8,7 @@ The repo contains **two distinct backend stacks** plus a vanilla-JS frontend and
 
 - `backend/` — first-generation monolith. This is an obsolete code folder. **Python 3.11**, FastAPI + LangGraph + LangChain, single process. Form-filling agents (`analyze_form_agent`, `process_field_agent`) drive a LangGraph `StateGraph` with `MemorySaver` checkpointing. Endpoints: `/api/process`, `/api/form/chat`. Entry: `backend/main.py`.
 - `agentic_ai_backend/` — current multi-agent architecture. **Python 3.13**, Microsoft Agent Framework (`agent-framework-core`), three FastAPI services that talk to each other over the **A2A protocol** (HTTP/JSON). This is where active development happens (recent SHOWCASE-4287 commits). Entry points are the three `*_a2a_server.py` / `*_agent_server.py` files.
+- `remote_mcp_servers/` — remote MCP servers (**Streamable HTTP**, MCP Python SDK 2.x, port 8004) serving the FormSupportAgent's tool sets (livestock water consumption, fishing licence fees, and BC Agriculture Calculator parcel irrigation water demand, which needs the external bcwatercalc PostGIS database). Separate `uv` project, own Dockerfile; see its README.
 - `ai_bot_frontend/` — vanilla JS embed (`client.js`, `services.js`, `stepmappers.js`, `guided-questions/`). Calls the orchestrator at `http://localhost:8002/invoke`.
 - `infra/`, `terragrunt/`, `scripts/`, `.github/workflows/` — Azure deployment (App Service **or** Azure Container Apps, switched by `deployment_type` Terraform variable). Workflows: `deploy-aca-{dev,test}.yml`, `deploy-to-{dev,test}.yml`.
 
@@ -20,7 +21,7 @@ Three independent FastAPI services live under `agentic_ai_backend/agents/`, each
 | Service | Port | Path | Role |
 |---|---|---|---|
 | `conversationagent` | 8000 | `agents/conversationagent/` | Q&A backed by Azure AI Search (tool: `tools/azure_ai_search.py`) |
-| `formsupportagent` | 8001 | `agents/formsupportagent/` | Step-aware form field guidance; loads per-step JSON form definitions and Markdown prompt templates; has livestock water-consumption MCP tools |
+| `formsupportagent` | 8001 | `agents/formsupportagent/` | Step-aware form field guidance; loads per-step JSON form definitions and Markdown prompt templates; registers the tools of the remote MCP servers listed per tenant in the client profile's `config.mcpServers` (name + Streamable HTTP url; `local_mcp/toolregistry.py`) |
 | `orchestrators` | 8002 | `agents/orchestrators/` | Public entry point. Routes user queries to the two agents and curates a single response |
 
 **Request flow** (`orchestrate_a2a` in `orchestrators/orchestratoragent.py`):
@@ -125,5 +126,7 @@ FormSupportAgent-specific (optional, enables blob-store form definitions and pro
 Two GitHub Actions deployment paths via Terraform `deployment_type` variable:
 - App Service: `deploy-to-dev.yml`, `deploy-to-test.yml`
 - Azure Container Apps: `deploy-aca-dev.yml`, `deploy-aca-test.yml`
+
+The remote MCP servers and the bcwatercalc PostGIS database are not part of that: they deploy to BC Gov OpenShift (Silver) from `remote_mcp_servers/infra/` (kustomize). BuildConfigs in the `-tools` namespace write `:dev` and `oc tag` promotes to `:test` and `:prod`; overlays deploy those tags. See `remote_mcp_servers/infra/README.md`.
 
 `scripts/setup-github-actions-oidc.sh` provisions the OIDC managed identity and Terraform state storage. See `docs/DEPLOYMENT_GUIDE.md` and `docs/CONTAINER_APPS_NETWORKING.md` for the long-form playbook.
