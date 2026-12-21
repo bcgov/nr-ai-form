@@ -9,6 +9,8 @@ namespace: 1dca6b-dev
 
 resources:
   - ../../base
+  # Public route, for agents outside the cluster (bearer token required).
+  - ../../route
 
 images:
   - name: remote-mcp-servers

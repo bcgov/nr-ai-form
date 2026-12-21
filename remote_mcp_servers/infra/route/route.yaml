@@ -1,0 +1,26 @@
+# https://remote-mcp-servers-<namespace>.apps.silver.devops.gov.bc.ca
+#   /livestock/mcp, /fishing-licence/mcp, /bc-agriculture-calc/mcp   (bearer token required)
+#   /health                                                          (open)
+#
+# To also limit callers by source IP, add
+#   haproxy.router.openshift.io/ip_allowlist: "<ip or cidr> ..."
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: remote-mcp-servers
+  labels:
+    app.kubernetes.io/name: remote-mcp-servers
+  annotations:
+    # A parcel calculation can take up to ~90 s (ParcelMap BC plus the queries);
+    # the router's default timeout is 30 s.
+    haproxy.router.openshift.io/timeout: 120s
+spec:
+  to:
+    kind: Service
+    name: remote-mcp-servers
+    weight: 100
+  port:
+    targetPort: http
+  tls:
+    termination: edge
+    insecureEdgeTerminationPolicy: Redirect

@@ -9,6 +9,9 @@ Each tool set is its own MCP server, mounted under one ASGI app:
                                /bc-agriculture-calc/health)
     /health                    liveness probe
 
+With MCP_AUTH_TOKENS set, every path but /health needs "Authorization: Bearer
+<token>" (bearer_auth.py); unset, there is no authentication.
+
 The servers run stateless with JSON responses: every request stands alone, so
 replicas can scale out behind a load balancer with no session affinity, and a
 restart does not invalidate clients. No tool needs per-session state.
@@ -27,11 +30,13 @@ from dotenv import load_dotenv
 from mcp.server.mcpserver import MCPServer
 from mcp.server.transport_security import TransportSecuritySettings
 from starlette.applications import Starlette
+from starlette.middleware import Middleware
 from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 
 from bc_agriculture_calc.server import mcp as bc_agriculture_calc_mcp
+from bearer_auth import BearerTokenAuth, tokens_from_env
 from fishing_licence.server import mcp as fishing_licence_mcp
 from livestock.server import mcp as livestock_mcp
 
@@ -83,6 +88,7 @@ async def health(_: Request) -> JSONResponse:
 def create_app(host: str = DEFAULT_HOST) -> Starlette:
     """Build the ASGI app. Call once per process: each call creates new session managers."""
     transport_security = _transport_security(host)
+    tokens = tokens_from_env()  # raises if MCP_AUTH_TOKENS is set but unusable
     routes: list[Route | Mount] = [Route("/health", health, methods=["GET"])]
     for prefix, server in MCP_SERVERS.items():
         routes.append(
@@ -107,7 +113,8 @@ def create_app(host: str = DEFAULT_HOST) -> Starlette:
                 await stack.enter_async_context(server.session_manager.run())
             yield
 
-    return Starlette(routes=routes, lifespan=lifespan)
+    middleware = [Middleware(BearerTokenAuth, tokens=tokens)] if tokens else []
+    return Starlette(routes=routes, lifespan=lifespan, middleware=middleware)
 
 
 def main() -> None:
@@ -120,6 +127,8 @@ def main() -> None:
     for prefix, server in MCP_SERVERS.items():
         print(f"  {server.name}: http://{host}:{port}{prefix}/mcp")
     print(f"  health: http://{host}:{port}/health")
+    tokens = tokens_from_env()
+    print(f"  auth: bearer token required ({len(tokens)} accepted)" if tokens else "  auth: off (MCP_AUTH_TOKENS unset)")
 
     uvicorn.run(create_app(host), host=host, port=port, log_level=os.getenv("LOG_LEVEL", "info"))
 

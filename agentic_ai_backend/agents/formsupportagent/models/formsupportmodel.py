@@ -6,12 +6,20 @@ from typing import Any, Optional, TypedDict, Union
 
 
 class McpServerSettings(TypedDict, total=False):
-    """One remote MCP server in config.mcpServers; validated by clientprofiles.McpServerConfig."""
+    """One remote MCP server in config.mcpServers; validated by clientprofiles.McpServerConfig.
+
+    Pydantic drops keys a TypedDict does not declare when it parses an invoke
+    request, so every McpServerConfig field must be listed here to reach the agent.
+    """
 
     name: str
     url: str
     requestTimeoutSeconds: int
     allowedTools: list[str]
+    # The server's bearer token, from the tenant's profile in Cosmos DB.
+    authToken: str
+    # Retired: declared only so it reaches clientprofiles.McpServerConfig, which rejects it.
+    authTokenEnv: str
 
 
 class FormSupportAgentConfig(TypedDict, total=False):

@@ -1,0 +1,8 @@
+# Public Route to the remote MCP servers, for agents outside the cluster (the
+# FormSupportAgent on Azure). An overlay opts in by listing ../../route in its
+# resources. Callers need a bearer token (MCP_AUTH_TOKENS); see ../README.md.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - route.yaml

@@ -54,6 +54,14 @@ spec:
                 secretKeyRef:
                   name: bcwatercalc-db
                   key: awlc-password
+            # Bearer tokens the MCP endpoints accept (comma-separated, for rotation).
+            # Required: without the Secret the pods do not start, so they never run
+            # unprotected. Every caller, in-cluster or through a route, sends one.
+            - name: MCP_AUTH_TOKENS
+              valueFrom:
+                secretKeyRef:
+                  name: remote-mcp-servers-auth
+                  key: tokens
           # /health does not touch the database, so livestock and fishing licence
           # keep serving while it is down or still restoring.
           readinessProbe:
@@ -98,6 +106,5 @@ spec:
     - name: http
       port: 8004
       targetPort: http
-# No Route: the servers have no authentication, and the agents run in the same
-# namespace, so they stay on the cluster network. See ../README.md for testing
-# through `oc port-forward`.
+# No Route here: an overlay that needs one (for agents outside the cluster, e.g. on
+# Azure) adds ../../route. In-cluster agents use http://remote-mcp-servers:8004/...

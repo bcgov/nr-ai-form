@@ -8,6 +8,7 @@ the document fields while tolerating the extra metadata fields that Cosmos DB
 adds to every document.
 """
 
+import re
 from typing import Any, List, Literal, Optional
 from urllib.parse import urlparse
 
@@ -58,6 +59,10 @@ class ConversationAgentConfig(BaseModel):
     agentTemperature: float | None = None
 
 
+# RFC 6750 bearer token characters (token68), e.g. the hex of `openssl rand -hex 32`.
+_BEARER_TOKEN = re.compile(r"[A-Za-z0-9\-._~+/]+=*")
+
+
 class McpServerConfig(BaseModel):
     """A remote MCP server (Streamable HTTP) whose tools the FormSupportAgent registers."""
 
@@ -72,6 +77,11 @@ class McpServerConfig(BaseModel):
     requestTimeoutSeconds: int | None = Field(default=None, gt=0)
     # Only these tools of the server are given to the agent. Unset: all of them.
     allowedTools: List[str] | None = None
+    # Bearer token for a server that requires one (the server's MCP_AUTH_TOKENS); the
+    # agent sends "Authorization: Bearer <token>". A secret: set it only in the profile
+    # document in Cosmos DB, never in the profile files in git (seed/, prod/). Left out
+    # of repr, so a model printed in a log or an error does not show it.
+    authToken: str | None = Field(default=None, repr=False)
 
     @field_validator("name")
     @classmethod
@@ -88,6 +98,30 @@ class McpServerConfig(BaseModel):
         parsed = urlparse(value)
         if parsed.scheme not in ("http", "https") or not parsed.netloc:
             raise ValueError(f"url must be an absolute http(s) URL, got {value!r}")
+        return value
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mask_invalid_auth_token(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            if "authTokenEnv" in data:
+                # Retired: the agent no longer reads the token from its environment.
+                raise ValueError("authTokenEnv is no longer supported: put the server's bearer token in authToken")
+            # A validation error repeats its input, and the token must not reach the
+            # logs: replace an invalid value before it is checked.
+            value = data.get("authToken")
+            if value is not None and not (isinstance(value, str) and _BEARER_TOKEN.fullmatch(value.strip())):
+                data = {**data, "authToken": "<hidden: not a valid token>"}
+        return data
+
+    @field_validator("authToken")
+    @classmethod
+    def _bearer_token(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        value = value.strip()
+        if not _BEARER_TOKEN.fullmatch(value):
+            raise ValueError("authToken must be a bearer token: letters, digits and -._~+/ with no spaces")
         return value
 
     @field_validator("allowedTools")

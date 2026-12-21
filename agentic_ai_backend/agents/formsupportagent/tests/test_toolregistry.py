@@ -34,8 +34,10 @@ def settings(**config):
 def fresh_registry():
     """Each test starts with no shared clients."""
     toolregistry._clients.clear()
+    toolregistry._http_clients.clear()
     yield
     toolregistry._clients.clear()
+    toolregistry._http_clients.clear()
 
 
 @pytest.mark.parametrize("client_settings", [None, {}, settings(), settings(mcpServers=[]), settings(mcpServers=None)])
@@ -157,3 +159,92 @@ def test_close_closes_and_forgets_all_clients():
     asyncio.run(close_mcp_servers())
     assert tool.closes == 1
     assert toolregistry._clients == {}
+
+
+TOKEN = "test-token-0123456789abcdef0123456789abcdef"
+PROTECTED = {**LIVESTOCK, "url": "https://mcp.example.org/livestock/mcp", "authToken": TOKEN}
+
+
+def test_server_without_auth_token_uses_the_default_http_client():
+    [tool] = resolve_mcp_servers(settings(mcpServers=[LIVESTOCK]))
+    assert tool._httpx_client is None
+    assert toolregistry._http_clients == []
+
+
+def test_auth_token_from_the_profile_is_sent_on_every_request():
+    [tool] = resolve_mcp_servers(settings(mcpServers=[PROTECTED]))
+
+    [http_client] = toolregistry._http_clients
+    assert tool._httpx_client is http_client  # used for connect (initialize, tools/list) and calls alike
+    assert http_client.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_token_is_never_read_from_the_environment(monkeypatch):
+    for name in ("REMOTE_MCP_TOKEN", "REMOTE_MCP_AUTH_TOKEN", "MCP_AUTH_TOKEN"):
+        monkeypatch.setenv(name, TOKEN)
+
+    [tool] = resolve_mcp_servers(settings(mcpServers=[LIVESTOCK]))
+
+    assert tool._httpx_client is None
+    assert toolregistry._http_clients == []
+
+
+@pytest.mark.parametrize("token", ["", "   ", "two words-0123456789abcdef", "line\nbreak", 12345])
+def test_invalid_auth_token_is_rejected_without_echoing_it(token):
+    with pytest.raises(ValueError, match="authToken must be a bearer token") as error:
+        resolve_mcp_servers(settings(mcpServers=[{**LIVESTOCK, "authToken": token}]))
+    assert "two words" not in str(error.value) and "12345" not in str(error.value)
+
+
+def test_auth_token_is_left_out_of_repr():
+    from clientprofiles import McpServerConfig
+
+    server = McpServerConfig.model_validate(PROTECTED)
+    assert TOKEN not in repr(server) and TOKEN not in str(server)
+    assert server.authToken == TOKEN
+
+
+def test_retired_auth_token_env_is_rejected():
+    with pytest.raises(ValueError, match="authTokenEnv is no longer supported: put the server's bearer token in authToken"):
+        resolve_mcp_servers(settings(mcpServers=[{**LIVESTOCK, "authTokenEnv": "REMOTE_MCP_TOKEN"}]))
+
+
+def test_rotated_token_gets_its_own_client():
+    [first] = resolve_mcp_servers(settings(mcpServers=[PROTECTED]))
+    [rotated] = resolve_mcp_servers(settings(mcpServers=[{**PROTECTED, "authToken": TOKEN[::-1]}]))
+    [same] = resolve_mcp_servers(settings(mcpServers=[PROTECTED]))
+
+    assert rotated is not first and same is first
+    assert rotated._httpx_client.headers["Authorization"] == f"Bearer {TOKEN[::-1]}"
+    assert all(TOKEN not in str(key) for key in toolregistry._clients)  # keys hold a digest, not the token
+
+
+def test_close_also_closes_the_token_http_clients():
+    resolve_mcp_servers(settings(mcpServers=[PROTECTED]))
+    [http_client] = toolregistry._http_clients
+
+    asyncio.run(close_mcp_servers())
+
+    assert http_client.is_closed
+    assert toolregistry._http_clients == []
+
+
+def test_every_server_setting_survives_invoke_request_parsing():
+    """The A2A invoke request types client_settings with TypedDicts, which drop undeclared keys:
+    each McpServerConfig field must also be declared on models.formsupportmodel.McpServerSettings."""
+    from clientprofiles import McpServerConfig
+    from models.formsupportmodel import InvokeRequest, McpServerSettings
+
+    # Plus the retired authTokenEnv, declared so it reaches the validator that rejects it.
+    assert set(McpServerSettings.__annotations__) == set(McpServerConfig.model_fields) | {"authTokenEnv"}
+
+    server = {**PROTECTED, "requestTimeoutSeconds": 90, "allowedTools": ["calculate_livestock_water_consumption_days"]}
+    request = InvokeRequest.model_validate({
+        "query": "q", "step_number": "step1",
+        "client_settings": {"agentType": "formSupportAgent", "enabled": True, "clientId": "tenant",
+                            "configFingerprint": "f", "promptPath": "p", "config": {"mcpServers": [server]}},
+    })
+    assert request.client_settings["config"]["mcpServers"] == [server]
+
+    [tool] = resolve_mcp_servers(request.client_settings)
+    assert tool._httpx_client.headers["Authorization"] == f"Bearer {TOKEN}"

@@ -12,6 +12,9 @@ Prints one PASS/FAIL line per check and exits 1 if any check fails.
 The BC Agriculture Calculator needs the bcwatercalc database and ParcelMap BC
 (internet). Its checks that reach them run only with CHECK_BC_AGRICULTURE_DB=1;
 the others run always.
+
+MCP_AUTH_TOKEN, when the servers require a bearer token (MCP_AUTH_TOKENS): every
+request sends it, and one check confirms a request without it gets 401.
 """
 
 from __future__ import annotations
@@ -30,6 +33,8 @@ BASE_URL = os.getenv("REMOTE_MCP_SERVERS_URL", "http://localhost:8004").rstrip("
 MCP_CLIENT = os.getenv("MCP_CLIENT", "agent-framework")
 CHECK_HOST_ALLOWLIST = os.getenv("CHECK_HOST_ALLOWLIST") == "1"
 CHECK_BC_AGRICULTURE_DB = os.getenv("CHECK_BC_AGRICULTURE_DB") == "1"
+AUTH_TOKEN = os.getenv("MCP_AUTH_TOKEN") or None
+AUTH_HEADERS = {"Authorization": f"Bearer {AUTH_TOKEN}"} if AUTH_TOKEN else {}
 
 SERVERS = {
     "livestock-water-consumption": "/livestock/mcp",
@@ -74,15 +79,15 @@ async def check(name, test):
 # --- Raw HTTP: the transport itself, independent of any MCP SDK -------------
 
 
-def http(method, path, body=None, headers=None):
+def http(method, path, body=None, headers=None, auth=True):
     request = urllib.request.Request(
         f"{BASE_URL}{path}",
         data=json.dumps(body).encode() if body is not None else None,
-        headers=headers or {},
+        headers={**(AUTH_HEADERS if auth else {}), **(headers or {})},
         method=method,
     )
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.headers, response.read().decode()
     except urllib.error.HTTPError as error:
         return error.code, error.headers, error.read().decode()
@@ -92,7 +97,7 @@ MCP_HEADERS = {"Content-Type": "application/json", "Accept": "application/json, 
 
 
 async def health():
-    status, _, body = http("GET", "/health")
+    status, _, body = http("GET", "/health", auth=False)  # the liveness probe never needs a token
     assert status == 200, f"status {status}"
     assert json.loads(body)["servers"] == SERVERS, body
 
@@ -110,6 +115,12 @@ def stateless_json_initialize(path, server_name):
     return test
 
 
+async def request_without_token_rejected():
+    status, headers, _ = http("POST", "/livestock/mcp", INITIALIZE, MCP_HEADERS, auth=False)
+    assert status == 401, f"status {status}; expected 401 without a bearer token"
+    assert headers.get("www-authenticate", "").startswith("Bearer"), headers.get("www-authenticate")
+
+
 async def unknown_host_rejected():
     status, _, _ = http("POST", "/livestock/mcp", INITIALIZE, {**MCP_HEADERS, "Host": "evil.example:8004"})
     assert status == 421, f"status {status}; expected 421 Misdirected Request"
@@ -124,7 +135,18 @@ class AgentFrameworkClient:
     def __init__(self, name, url):
         from agent_framework import MCPStreamableHTTPTool
 
-        self.tool = MCPStreamableHTTPTool(name=name, url=url, load_prompts=False, request_timeout=30)
+        # As toolregistry does for a server with an authToken: the token on every request,
+        # including the initialize handshake.
+        self.http_client = None
+        if AUTH_TOKEN:
+            import httpx
+
+            self.http_client = httpx.AsyncClient(
+                headers=AUTH_HEADERS, follow_redirects=True, timeout=httpx.Timeout(30.0, read=300.0)
+            )
+        self.tool = MCPStreamableHTTPTool(
+            name=name, url=url, load_prompts=False, request_timeout=30, http_client=self.http_client
+        )
 
     async def __aenter__(self):
         await self.tool.connect()
@@ -132,6 +154,8 @@ class AgentFrameworkClient:
 
     async def __aexit__(self, *_):
         await self.tool.close()
+        if self.http_client is not None:
+            await self.http_client.aclose()
 
     async def tool_names(self):
         return {function.name for function in self.tool.functions}
@@ -151,7 +175,13 @@ class LatestMcpClient:
     def __init__(self, _name, url):
         from mcp import Client
 
-        self.client = Client(url)
+        if AUTH_TOKEN:
+            from mcp.client.streamable_http import streamable_http_client
+            from mcp.shared._httpx_utils import create_mcp_http_client
+
+            self.client = Client(streamable_http_client(url, http_client=create_mcp_http_client(headers=AUTH_HEADERS)))
+        else:
+            self.client = Client(url)
 
     async def __aenter__(self):
         await self.client.__aenter__()
@@ -353,6 +383,8 @@ async def main():
     await check("http: /health", health)
     for server_name, path in SERVERS.items():
         await check(f"http: {path} answers initialize statelessly with JSON", stateless_json_initialize(path, server_name))
+    if AUTH_TOKEN:
+        await check("http: request without bearer token rejected", request_without_token_rejected)
     if CHECK_HOST_ALLOWLIST:
         await check("http: unknown Host header rejected", unknown_host_rejected)
 

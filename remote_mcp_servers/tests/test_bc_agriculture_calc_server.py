@@ -82,6 +82,7 @@ async def test_unreachable_database_is_reported_to_the_model(database_down):
 
 def test_health_reports_the_database_without_failing_the_app(database_down, monkeypatch):
     monkeypatch.delenv("MCP_ALLOWED_HOSTS", raising=False)
+    monkeypatch.delenv("MCP_AUTH_TOKENS", raising=False)
     with TestClient(create_app(host="0.0.0.0")) as client:
         server_health = client.get("/bc-agriculture-calc/health")
         app_health = client.get("/health")

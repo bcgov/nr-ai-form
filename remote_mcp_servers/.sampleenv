@@ -8,6 +8,10 @@ LOG_LEVEL="info"
 # when HOST is 0.0.0.0. ":*" matches any port.
 # MCP_ALLOWED_HOSTS="remote-mcp-servers:8004,localhost:*"
 
+# Optional bearer tokens, comma-separated (32+ characters each): every endpoint but
+# /health then requires "Authorization: Bearer <token>". Unset: no authentication.
+# MCP_AUTH_TOKENS="<openssl rand -hex 32>"
+
 # BC Agriculture Calculator (/bc-agriculture-calc/mcp): the bcwatercalc database.
 # Defaults shown; the compose files set BCWATERCALC_DB_HOST=host.docker.internal.
 # BCWATERCALC_DB_HOST="localhost"

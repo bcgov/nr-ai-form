@@ -26,8 +26,10 @@ to the model as tool errors with their message, so it can correct its arguments.
 - **Protocol.** Serves the `initialize` handshake (2024-11-05 to 2025-11-25),
   which the FormSupportAgent's client (agent-framework 1.3.0 on `mcp` 1.x)
   uses, and the stateless 2026-07-28 revision.
-- **No auth.** Expose it on private networking only (internal ingress), like the
-  agents themselves.
+- **Bearer-token auth, when configured.** With `MCP_AUTH_TOKENS` set, every
+  endpoint but `/health` needs `Authorization: Bearer <token>` (`bearer_auth.py`);
+  OpenShift always sets it. Unset, as in the local docker-compose stacks, there
+  is no authentication: keep such a server on a private network.
 - **Pure calculations, except one.** Livestock and fishing licence use only
   their bundled rate tables. The BC Agriculture Calculator needs a database and
   internet access (see [below](#bc-agriculture-calculator)). `/health` doesn't
@@ -69,6 +71,9 @@ docker compose up --build remote-mcp-servers         # servers only, for curl / 
 docker compose --profile test up --build             # servers + both test runs, logs interleaved
 docker compose down
 ```
+
+Set `MCP_AUTH_TOKEN` when the servers require a token: the clients send it, and
+a check confirms a request without it gets 401.
 
 Each check prints `PASS` or `FAIL`; `run` exits non-zero if any check fails.
 The checks cover:
@@ -146,6 +151,7 @@ Use `curl.exe` in Windows PowerShell 5.1, where `curl` is an alias for
 | `PORT` | `8004` | |
 | `LOG_LEVEL` | `info` | uvicorn log level |
 | `MCP_ALLOWED_HOSTS` | unset | Comma-separated Host allowlist (DNS rebinding protection). Unset: on for loopback binds, off for `0.0.0.0` |
+| `MCP_AUTH_TOKENS` | unset | Comma-separated bearer tokens (32+ characters each, e.g. `openssl rand -hex 32`); every endpoint but `/health` then requires one. Unset: no authentication. Set but empty: the app refuses to start |
 | `BCWATERCALC_DB_HOST` / `BCWATERCALC_DB_PORT` | `localhost` / `5432` | BC Agriculture Calculator: the bcwatercalc database. The compose files set `host.docker.internal` |
 | `BCWATERCALC_DB_NAME` / `BCWATERCALC_DB_USER` / `BCWATERCALC_DB_PASSWORD` | `bcwatercalc` / `awlc` / `awlc` | Database and its read-only role |
 | `BCWATERCALC_DB_STATEMENT_TIMEOUT_MS` | `120000` | Per-query timeout |
