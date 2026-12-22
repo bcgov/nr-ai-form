@@ -13,6 +13,7 @@ import json
 import os
 import re
 import threading
+import urllib.error
 import urllib.parse
 import urllib.request
 from contextlib import contextmanager
@@ -20,11 +21,21 @@ from contextlib import contextmanager
 import psycopg
 from psycopg.rows import dict_row
 
-from bc_agriculture_calc.models import (Inputs, MonthDemand, Parcel, ParcelLookup, ParcelWaterDemand,
-                                        TypeOption, TypeOptions, WaterDemand)
+from bc_agriculture_calc.models import (AddressMatch, Inputs, MonthDemand, Parcel, ParcelLookup,
+                                        ParcelWaterDemand, TypeOption, TypeOptions, WaterDemand)
 
-WFS_URL = os.environ.get("PARCELMAP_WFS_URL", "https://openmaps.gov.bc.ca/geo/pub/ows")
+# PARCELMAP_WFS_URL, GEOCODER_URL and GEOCODER_API_KEY are read when they are used, because
+# app.py loads .env after importing this module.
+WFS_DEFAULT_URL = "https://openmaps.gov.bc.ca/geo/pub/ows"
 WFS_TIMEOUT_S = float(os.environ.get("PARCELMAP_TIMEOUT_S", "60"))
+# BC Address Geocoder: street address -> site ID -> PIDs. Only the PID request needs the
+# API key.
+GEOCODER_DEFAULT_URL = "https://geocoder.api.gov.bc.ca"
+GEOCODER_TIMEOUT_S = float(os.environ.get("GEOCODER_TIMEOUT_S", "15"))
+# The geocoder always answers with its best guess, so weaker matches are turned down here.
+# Precisions that identify one property, unlike BLOCK, STREET or LOCALITY:
+GEOCODER_PRECISIONS = {"UNIT", "SITE", "OCCUPANT", "CIVIC_NUMBER"}
+GEOCODER_MIN_SCORE = 80  # a misspelled street scores about 89, the right street in the wrong city 59
 PARCEL_LAYER = "pub:WHSE_CADASTRE.PMBC_PARCEL_FABRIC_POLY_SVW"
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
@@ -174,7 +185,94 @@ def irrigation_season(months, season_start_day, season_end_day, year):
     return list(range(1, 13)), None, None, "Year", None
 
 
+# ---- address lookup ---------------------------------------------------------
+
+def geocoder_url() -> str:
+    return (os.environ.get("GEOCODER_URL", "").strip() or GEOCODER_DEFAULT_URL).rstrip("/")
+
+
+def geocoder_api_key() -> str:
+    key = os.environ.get("GEOCODER_API_KEY", "").strip()
+    if not key:
+        raise CalculatorError("Address lookup is not available: GEOCODER_API_KEY is not set on the server. "
+                              "Give the parcel's PID, or a longitude and latitude inside it, instead.")
+    return key
+
+
+def geocoder_get(path: str, params: dict | None = None, api_key: str | None = None) -> dict:
+    url = f"{geocoder_url()}/{path}" + (f"?{urllib.parse.urlencode(params)}" if params else "")
+    headers = {"User-Agent": "bc-agriculture-calculator-mcp"}
+    if api_key:
+        headers["apikey"] = api_key  # in a header, not the URL, to keep it out of logs
+    try:
+        with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=GEOCODER_TIMEOUT_S) as resp:
+            return json.load(resp)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise CalculatorError("The BC Address Geocoder rejected the server's GEOCODER_API_KEY "
+                                  f"(HTTP {e.code}). Give the parcel's PID instead.") from e
+        raise CalculatorError(f"BC Address Geocoder request failed: {e}") from e
+    except Exception as e:  # network errors, non-JSON error pages
+        raise CalculatorError(f"BC Address Geocoder request failed: {e}") from e
+
+
+def geocode_site(address: str) -> dict:
+    """The properties of the geocoder's best match, if it is one certain property."""
+    features = geocoder_get("addresses.json", {"addressString": address, "maxResults": 5}).get("features") or []
+    matches = [f["properties"] for f in features]
+    if not matches:
+        raise CalculatorError(f"No match for address '{address}' in the BC Address Geocoder")
+    best = matches[0]
+    faults = {(f["element"], f["fault"]) for f in best["faults"]}
+    if ("LOCALITY", "missing") in faults:
+        raise CalculatorError(f"Address '{address}' has no city or town, so it could be in several places. "
+                              "Add it, e.g. '1951 Qu'Appelle Blvd, Kamloops, BC'.")
+    if (best["matchPrecision"] not in GEOCODER_PRECISIONS or not best["siteID"]
+            or best["score"] < GEOCODER_MIN_SCORE or ("LOCALITY", "notMatched") in faults):
+        raise CalculatorError(f"No exact match for address '{address}'; the closest is '{best['fullAddress']}' "
+                              f"({best['matchPrecision']}, score {best['score']}). Check the street number, street "
+                              "and city, or give the parcel's PID.")
+    tied = {m["siteID"]: m["fullAddress"] for m in matches if m["score"] == best["score"] and m["siteID"]}
+    if len(tied) > 1:
+        raise CalculatorError(f"Address '{address}' matches several properties equally well: "
+                              f"{'; '.join(tied.values())}. Give a more specific address, or the parcel's PID.")
+    return best
+
+
+def find_address(address: str) -> AddressMatch:
+    """Street address -> site ID -> PIDs. Site IDs change over time, so they are not kept."""
+    api_key = geocoder_api_key()
+    site = geocode_site(address)
+    result = geocoder_get(f"parcels/pids/{urllib.parse.quote(site['siteID'], safe='')}.json", api_key=api_key)
+    # Comma-separated when the site has several parcels.
+    pids = [normalize_pid(p) for p in (result.get("pids") or "").split(",") if p.strip()]
+    if not pids:
+        raise CalculatorError(f"The BC Address Geocoder has no PID for '{site['fullAddress']}'. Give the parcel's "
+                              "PID, or a longitude and latitude inside it, instead.")
+    return AddressMatch(
+        matched_address=site["fullAddress"], score=site["score"], match_precision=site["matchPrecision"],
+        # A left out province or an added postal code says nothing about the match.
+        differences=[f"{f['element']} {f['fault']}" for f in site["faults"]
+                     if f["penalty"] and f["element"] not in ("PROVINCE", "POSTAL_ADDRESS_ELEMENT")],
+        pids=pids)
+
+
+def resolve_address(pid, lon, lat, address) -> tuple[str | None, AddressMatch | None]:
+    """Checks that the parcel is identified one way -> (PID to use, address match or None)."""
+    address = (address or "").strip()
+    if [pid is not None, lon is not None and lat is not None, bool(address)].count(True) != 1:
+        raise CalculatorError("Give one of pid, address, or both longitude and latitude")
+    if not address:
+        return pid, None
+    match = find_address(address)
+    return match.pids[0], match
+
+
 # ---- parcel lookup ----------------------------------------------------------
+
+def wfs_url() -> str:
+    return os.environ.get("PARCELMAP_WFS_URL", "").strip() or WFS_DEFAULT_URL
+
 
 def fetch_parcels(cql_filter: str) -> list[dict]:
     params = {
@@ -183,7 +281,7 @@ def fetch_parcels(cql_filter: str) -> list[dict]:
         "propertyName": "PID,PIN,PARCEL_CLASS,OWNER_TYPE,FEATURE_AREA_SQM,SHAPE",
         "cql_filter": cql_filter,
     }
-    request = urllib.request.Request(WFS_URL + "?" + urllib.parse.urlencode(params),
+    request = urllib.request.Request(wfs_url() + "?" + urllib.parse.urlencode(params),
                                      headers={"User-Agent": "bc-agriculture-calculator-mcp"})
     try:
         with urllib.request.urlopen(request, timeout=WFS_TIMEOUT_S) as resp:
@@ -201,8 +299,6 @@ def normalize_pid(pid: str) -> str:
 
 def find_parcel(conn, pid, lon, lat) -> tuple[dict, list[str]]:
     """-> (first matching ParcelMap BC feature, PIDs of any other matches)."""
-    if (pid is None) == (lon is None or lat is None):
-        raise CalculatorError("Give either pid, or both longitude and latitude")
     if pid is not None:
         pid = normalize_pid(pid)
         features = fetch_parcels(f"PID='{pid}'")
@@ -240,10 +336,14 @@ def describe_parcel(conn, feature: dict) -> Parcel:
                   vertices=row["vertices"], point_inside_lon_lat=[row["lon"], row["lat"]])
 
 
-def lookup_parcel(pid=None, lon=None, lat=None, include_geometry=False) -> ParcelLookup:
+def lookup_parcel(pid=None, lon=None, lat=None, address=None, include_geometry=False) -> ParcelLookup:
+    pid, address_match = resolve_address(pid, lon, lat, address)
     with connect() as conn:
         feature, others = find_parcel(conn, pid, lon, lat)
-        return ParcelLookup(parcel=describe_parcel(conn, feature), other_matching_pids=others,
+        if address_match:
+            others += address_match.pids[1:]
+        return ParcelLookup(parcel=describe_parcel(conn, feature), address_match=address_match,
+                            other_matching_pids=others,
                             geometry=feature["geometry"] if include_geometry else None)
 
 
@@ -302,14 +402,15 @@ WHERE month_num = ANY(%(months)s::integer[])
 ORDER BY month_num"""
 
 
-def calculate(pid=None, lon=None, lat=None, crop=None, irrigation=None, soil=None, cover_crop=False,
-              months=None, season_start_day=None, season_end_day=None, year=None, irrigated_area_m2=None,
+def calculate(pid=None, lon=None, lat=None, address=None, crop=None, irrigation=None, soil=None,
+              cover_crop=False, months=None, season_start_day=None, season_end_day=None, year=None, irrigated_area_m2=None,
               method="point") -> ParcelWaterDemand:
     if method not in ("point", "weighted"):
         raise CalculatorError("method must be 'point' or 'weighted'")
     year = year or datetime.date.today().year  # the app uses the current year too
     report_months, season_start, season_end, period, season_text = irrigation_season(
         months, season_start_day, season_end_day, year)
+    pid, address_match = resolve_address(pid, lon, lat, address)
     print(f"Calculating water demand for {pid or f'{lon}, {lat}'} in {year}, months {report_months}, "
           f"season {season_start}-{season_end}, method {method}")
     with connect() as conn:
@@ -319,6 +420,8 @@ def calculate(pid=None, lon=None, lat=None, crop=None, irrigation=None, soil=Non
         soil_id = resolve_type(types.soil_types, soil, "soil type")
 
         feature, others = find_parcel(conn, pid, lon, lat)
+        if address_match:
+            others += address_match.pids[1:]
         parcel = describe_parcel(conn, feature)
         area_m2 = irrigated_area_m2 if irrigated_area_m2 is not None else feature["properties"].get("FEATURE_AREA_SQM")
         params = {
@@ -342,6 +445,10 @@ def calculate(pid=None, lon=None, lat=None, crop=None, irrigation=None, soil=Non
                        f"{day_to_date(year, summary['default_season_end_day']):%d %b %Y} (climate cell default)")
 
     notes = []
+    if address_match:
+        differences = f" (differences: {', '.join(address_match.differences)})" if address_match.differences else ""
+        notes.append(f"The address was matched to {address_match.matched_address}{differences}, "
+                     f"PID {address_match.pids[0]}.")
     if others:
         notes.append(f"{len(others) + 1} parcels matched; used the first. Others (PID): {', '.join(others)}")
     if summary["soil_is_default"]:
@@ -360,6 +467,7 @@ def calculate(pid=None, lon=None, lat=None, crop=None, irrigation=None, soil=Non
           f"avg {totals['avg_m3_per_irrigation_day']} m³/day, peak flow {totals['peak_flow_us_gpm']} US gpm ({totals['peak_flow_l_per_s']} L/s)")
     return ParcelWaterDemand(
         parcel=parcel,
+        address_match=address_match,
         other_matching_pids=others,
         inputs=Inputs(
             method=summary["method"], climate_cells=summary["climate_cells"], climate_ids=summary["climateids"],

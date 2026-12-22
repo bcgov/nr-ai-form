@@ -29,6 +29,15 @@ patches:
         name: remote-mcp-servers
         annotations:
           image.openshift.io/triggers: '[{"from":{"kind":"ImageStreamTag","name":"remote-mcp-servers:test","namespace":"1dca6b-tools"},"fieldPath":"spec.template.spec.containers[?(@.name==\"remote-mcp-servers\")].image"}]'
+      spec:
+        template:
+          spec:
+            containers:
+              - name: remote-mcp-servers
+                env:
+                  # The geocoder's test environment; prod uses the base's URL.
+                  - name: GEOCODER_URL
+                    value: https://geocodertst.api.gov.bc.ca
   - target:
       kind: StatefulSet
       name: bcwatercalc-db

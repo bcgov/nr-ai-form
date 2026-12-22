@@ -23,6 +23,11 @@ services:
       - BCWATERCALC_DB_HOST=${BCWATERCALC_DB_HOST:-host.docker.internal}
       - BCWATERCALC_DB_PORT=${BCWATERCALC_DB_PORT:-5432}
       - BCWATERCALC_DB_PASSWORD=${BCWATERCALC_DB_PASSWORD:-awlc}
+      # ParcelMap BC WFS, for parcel outlines.
+      - PARCELMAP_WFS_URL=${PARCELMAP_WFS_URL:-https://openmaps.gov.bc.ca/geo/pub/ows}
+      # BC Address Geocoder, for parcel lookups by street address; PID lookups work without the key.
+      - GEOCODER_URL=${GEOCODER_URL:- https://geocodertst.api.gov.bc.ca}
+      - GEOCODER_API_KEY=${GEOCODER_API_KEY:-}
     # Docker Desktop defines host.docker.internal already; this adds it on Linux.
     extra_hosts:
       - "host.docker.internal:host-gateway"

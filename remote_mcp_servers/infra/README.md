@@ -55,6 +55,16 @@ oc -n 1dca6b-dev create secret generic remote-mcp-servers-auth \
   --from-literal=tokens="$(openssl rand -hex 32)"
 ```
 
+To look parcels up by street address, also create the optional `bc-geocoder`
+Secret with a BC Address Geocoder API key (from the
+[API Services Portal](https://api.gov.bc.ca/devportal/api-directory/273)). Without
+it the pods start and every other lookup works. If you add or change it later, run
+`oc -n 1dca6b-dev rollout restart deploy/remote-mcp-servers`.
+
+```bash
+oc -n 1dca6b-dev create secret generic bc-geocoder --from-literal=api-key="<your API key>"
+```
+
 Then:
 
 ```bash
@@ -173,7 +183,9 @@ manifests add none. Any pod in the namespace can therefore reach the database
 too: it needs the password, and `awlc` is read-only.
 
 The BC Agriculture Calculator also needs outbound HTTPS to `openmaps.gov.bc.ca`
-(ParcelMap BC).
+(ParcelMap BC) and the BC Address Geocoder: `geocodertst.api.gov.bc.ca` in
+dev and test, `geocoder.api.gov.bc.ca` in prod (`GEOCODER_URL`). The API key in each
+namespace's `bc-geocoder` Secret must be valid for that environment's geocoder.
 
 To try the servers by hand (MCP Inspector, Claude Code, curl), use the route,
 or forward the port, and send the token:

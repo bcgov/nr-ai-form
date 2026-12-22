@@ -157,24 +157,36 @@ Use `curl.exe` in Windows PowerShell 5.1, where `curl` is an alias for
 | `BCWATERCALC_DB_STATEMENT_TIMEOUT_MS` | `120000` | Per-query timeout |
 | `PARCELMAP_WFS_URL` | `https://openmaps.gov.bc.ca/geo/pub/ows` | ParcelMap BC WFS used for parcel lookups |
 | `PARCELMAP_TIMEOUT_S` | `60` | ParcelMap BC request timeout |
+| `GEOCODER_API_KEY` | unset | BC Address Geocoder API key, from the [API Services Portal](https://api.gov.bc.ca/devportal/api-directory/273). Needed only to look parcels up by street address; unset, those lookups return a tool error |
+| `GEOCODER_URL` | `https://geocoder.api.gov.bc.ca` | BC Address Geocoder base URL, without a path |
+| `GEOCODER_TIMEOUT_S` | `15` | Timeout of each geocoder request (an address takes two) |
 
 ## BC Agriculture Calculator
 
 Estimates the irrigation water demand of a BC land parcel, as the BC Agriculture
-Water Calculator does. It looks the parcel up in ParcelMap BC by PID (or a point
-inside it), then runs the `water_demand` SQL functions in the bcwatercalc
+Water Calculator does. It looks the parcel up in ParcelMap BC by PID (or by street
+address or a point inside it), then runs the `water_demand` SQL functions in the bcwatercalc
 database. Results are modelled irrigation demand, not metered water use.
 
 It was moved here from the bcwatercalc project's `mcp-server` folder
-(`bc-water-calc.src.2026-09-14`), where it ran on its own on port 8090. The tools
-are unchanged. Its settings are now prefixed `BCWATERCALC_DB_*`, because one
+(`bc-water-calc.src.2026-09-14`), where it ran on its own on port 8090. Lookup by
+street address was added here. Its settings are now prefixed `BCWATERCALC_DB_*`, because one
 process serves every tool set.
 
 | Tool | What it does |
 |------|--------------|
-| `calculate_parcel_water_demand` | Water demand for a parcel by `pid` or `longitude`/`latitude`: parcel details, inputs used, totals (m³, litres, US gallons, acre-feet, applied depth, irrigation days, peak flow) and a month-by-month breakdown. Optional: `crop`, `irrigation`, `soil`, `cover_crop`, `months` (e.g. `"Jun-Sep"`), `season_start_day`/`season_end_day`, `year`, `irrigated_area_m2`, `method` (`point` or `weighted`). |
-| `lookup_parcel` | Parcel details from ParcelMap BC by `pid` or `longitude`/`latitude`; `include_geometry` adds the outline as GeoJSON. |
+| `calculate_parcel_water_demand` | Water demand for a parcel by `pid`, `address` or `longitude`/`latitude`: parcel details, inputs used, totals (m³, litres, US gallons, acre-feet, applied depth, irrigation days, peak flow) and a month-by-month breakdown. Optional: `crop`, `irrigation`, `soil`, `cover_crop`, `months` (e.g. `"Jun-Sep"`), `season_start_day`/`season_end_day`, `year`, `irrigated_area_m2`, `method` (`point` or `weighted`). |
+| `lookup_parcel` | Parcel details from ParcelMap BC by `pid`, `address` or `longitude`/`latitude`; `include_geometry` adds the outline as GeoJSON. |
 | `list_crop_irrigation_soil_types` | Valid crop, irrigation and soil values with their conversion factors. |
+
+An `address` becomes a PID in two BC Address Geocoder requests: `addresses.json`
+gives the site ID, then `parcels/pids/<siteID>.json` (which needs `GEOCODER_API_KEY`)
+gives its PIDs. The geocoder always returns its best guess, so an address without a
+city, matched only to a street or block, scoring under 80, or tied between
+properties is turned down with a message saying what to fix. Results include
+`address_match` (the address matched, and how it differs from the one given). When
+the address has several parcels the first is used and the rest are in
+`other_matching_pids`.
 
 What it needs:
 
@@ -184,14 +196,15 @@ What it needs:
   bcwatercalc project with `docker compose up -d --wait db`. It publishes
   `localhost:5432`, which the compose files here reach as
   `host.docker.internal:5432`.
-- **Internet access** to `openmaps.gov.bc.ca`, for parcel lookups.
+- **Internet access** to `openmaps.gov.bc.ca`, for parcel lookups, and to
+  `geocoder.api.gov.bc.ca`, for street addresses.
 
 `GET /bc-agriculture-calc/health` is its readiness check. It returns 200 when the
 database and the `water_demand` schema answer, and 503 with the reason otherwise.
 A tool call made while the database is down returns a tool error that names the
 problem.
 
-A calculation makes one ParcelMap BC request and a few database queries, and
+A calculation makes one ParcelMap BC request (plus two geocoder requests for an address) and a few database queries, and
 usually answers in a few seconds. The tools are synchronous, so the SDK runs them
 in worker threads and they don't hold up the other tool sets.
 

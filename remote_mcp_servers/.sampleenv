@@ -19,3 +19,11 @@ LOG_LEVEL="info"
 # BCWATERCALC_DB_NAME="bcwatercalc"
 # BCWATERCALC_DB_USER="awlc"
 # BCWATERCALC_DB_PASSWORD="awlc"
+
+# ParcelMap BC WFS used for parcel lookups (default shown).
+# PARCELMAP_WFS_URL="https://openmaps.gov.bc.ca/geo/pub/ows"
+
+# BC Address Geocoder API key: needed only to look parcels up by street address.
+# Get one from https://api.gov.bc.ca/devportal/api-directory/273
+# GEOCODER_API_KEY="<your API key>"
+# GEOCODER_URL="https://geocoder.api.gov.bc.ca"

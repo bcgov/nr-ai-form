@@ -327,6 +327,10 @@ async def bc_agriculture_checks(client):
         text = await error_text(client, "calculate_parcel_water_demand", {"pid": BC_AGRICULTURE_PID, "months": "Smarch"})
         assert "Unknown month 'Smarch'" in text, text
 
+    async def one_parcel_selector_message():
+        text = await error_text(client, "lookup_parcel", {"pid": BC_AGRICULTURE_PID, "address": "1951 Qu'Appelle Blvd, Kamloops, BC"})
+        assert "Give one of pid, address" in text, text
+
     async def database_ready():
         status, _, body = http("GET", "/bc-agriculture-calc/health")
         assert status == 200, f"status {status}: {body[:300]}"
@@ -354,6 +358,7 @@ async def bc_agriculture_checks(client):
 
     await check("bc agriculture: tools listed", tools_listed)
     await check("bc agriculture: invalid month message reaches client", invalid_month_message)
+    await check("bc agriculture: pid with address is rejected", one_parcel_selector_message)
     if not CHECK_BC_AGRICULTURE_DB:
         print("SKIP  bc agriculture: database checks (set CHECK_BC_AGRICULTURE_DB=1 with the database running)", flush=True)
         return

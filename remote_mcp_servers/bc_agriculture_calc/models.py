@@ -26,8 +26,18 @@ class Parcel(BaseModel):
     point_inside_lon_lat: list[float] = Field(description="A point guaranteed to be inside the parcel [lon, lat]")
 
 
+class AddressMatch(BaseModel):
+    matched_address: str = Field(description="The address the BC Address Geocoder matched; confirm it is the one meant")
+    score: int = Field(description="Match score out of 100")
+    match_precision: str = Field(description="UNIT, SITE, OCCUPANT or CIVIC_NUMBER")
+    differences: list[str] = Field(description="How the address given differs from the match, e.g. 'UNIT_NUMBER "
+                                               "notMatched'; empty when it matched cleanly")
+    pids: list[str] = Field(description="Parcels at the address; the first is used")
+
+
 class ParcelLookup(BaseModel):
     parcel: Parcel
+    address_match: AddressMatch | None = Field(None, description="How the address was matched, when one was given")
     other_matching_pids: list[str] = Field(description="Other parcels that matched; the first match is used")
     geometry: dict | None = Field(None, description="Parcel outline as GeoJSON (WGS84), when requested")
 
@@ -75,6 +85,7 @@ class MonthDemand(BaseModel):
 
 class ParcelWaterDemand(BaseModel):
     parcel: Parcel
+    address_match: AddressMatch | None = Field(None, description="How the address was matched, when one was given")
     other_matching_pids: list[str]
     inputs: Inputs
     water_demand: WaterDemand

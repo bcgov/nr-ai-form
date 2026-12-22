@@ -3,11 +3,12 @@
 Serves the parcel water demand tools over Streamable HTTP (mounted at
 ``/bc-agriculture-calc/mcp`` by ``app.py``). Moved from the bcwatercalc project's
 ``mcp-server`` folder (bc-water-calc.src.2026-09-14), where it ran on its own on
-port 8090; the tool names, arguments and descriptions are unchanged.
+port 8090. Looking a parcel up by street address was added here.
 
 Unlike the other tool sets, this one is not a pure calculation: it reads the
 bcwatercalc PostgreSQL/PostGIS database (``BCWATERCALC_DB_*``) and calls the
-public ParcelMap BC WFS (openmaps.gov.bc.ca). The tools are synchronous, so the
+public ParcelMap BC WFS (openmaps.gov.bc.ca) and, for a street address, the BC
+Address Geocoder (geocoder.api.gov.bc.ca, ``GEOCODER_API_KEY``). The tools are synchronous, so the
 SDK runs them in a worker thread and a slow lookup does not hold up the other
 servers in the process. ``/bc-agriculture-calc/health`` reports whether the
 database answers; the app-wide ``/health`` stays a liveness probe, so the other
@@ -34,18 +35,22 @@ mcp = MCPServer(
     instructions=(
         "Estimates the irrigation water demand of a land parcel in British Columbia, using the BC "
         "Agriculture Water Calculator's climate data (500 m grid) and method. Identify the parcel by its "
-        "PID (e.g. 002-087-651) or by a longitude/latitude point inside it. Use "
+        "PID (e.g. 002-087-651), its street address (e.g. 1951 Qu'Appelle Blvd, Kamloops, BC) or a "
+        "longitude/latitude point inside it. Use "
         "list_crop_irrigation_soil_types for valid crop, irrigation and soil values. Results are modelled "
         "irrigation demand, not metered water use."
     ),
-    version="1.0.0",
+    version="1.1.0",
 )
 
-# Reads the database and ParcelMap BC (an outside service); changes nothing.
+# Reads the database, ParcelMap BC and the BC Address Geocoder (outside services); changes nothing.
 _PARCEL_QUERY = ToolAnnotations(readOnlyHint=True, destructiveHint=False, idempotentHint=True, openWorldHint=True)
 
 Pid = Annotated[str | None, Field(description="ParcelMap BC parcel identifier, e.g. '002-087-651' or '002087651'. "
-                                              "Give this or longitude and latitude.")]
+                                              "Give one of this, address, or longitude and latitude.")]
+Address = Annotated[str | None, Field(max_length=300, description=(
+    "Street address of the parcel, with street number and city, e.g. \"UNIT 104 - 1951 Qu'Appelle Blvd, Kamloops, "
+    "BC\". Its PID is looked up with the BC Address Geocoder. Use it when the PID is not known."))]
 Longitude = Annotated[float | None, Field(ge=-180, le=180, description="Longitude (WGS84) of a point inside the "
                                                                        "parcel, like clicking it in the app")]
 Latitude = Annotated[float | None, Field(ge=-90, le=90, description="Latitude (WGS84) of a point inside the parcel")]
@@ -55,7 +60,7 @@ def _run(fn, *args, **kwargs):
     """Turns expected failures into a tool error the model can read and act on.
 
     CalculatorError covers bad input, a parcel that is not found and an
-    unreachable database or ParcelMap BC, each worded for the caller. Anything
+    unreachable database, ParcelMap BC or geocoder, each worded for the caller. Anything
     else is a bug and stays a generic error, its details kept on the server.
     """
     try:
@@ -69,7 +74,8 @@ def _run(fn, *args, **kwargs):
     annotations=_PARCEL_QUERY,
     description=(
         "Estimate how much irrigation water a BC land parcel needs, as the BC Agriculture Water Calculator "
-        "does. Looks up the parcel outline in ParcelMap BC, finds its 500 m climate cell, applies crop, "
+        "does. Takes the parcel's PID, street address, or a longitude/latitude point inside it. "
+        "Looks up the parcel outline in ParcelMap BC, finds its 500 m climate cell, applies crop, "
         "irrigation and soil conversion factors and the irrigation season, and returns: the parcel, the "
         "inputs actually used, totals for the chosen months (m3, litres, US gallons, acre-feet, applied "
         "depth, irrigation days, peak flow rate) and a month-by-month breakdown. Crop, irrigation and soil "
@@ -104,9 +110,10 @@ def calculate_parcel_water_demand(
     method: Annotated[Literal["point", "weighted"], Field(
         description="point: one climate cell, as the app does. weighted: every cell the parcel overlaps, "
                     "each for its share of the area.")] = "point",
+    address: Address = None,
 ) -> ParcelWaterDemand:
-    return _run(calculator.calculate, pid=pid, lon=longitude, lat=latitude, crop=crop, irrigation=irrigation,
-                soil=soil, cover_crop=cover_crop, months=months, season_start_day=season_start_day,
+    return _run(calculator.calculate, pid=pid, lon=longitude, lat=latitude, address=address, crop=crop,
+                irrigation=irrigation, soil=soil, cover_crop=cover_crop, months=months, season_start_day=season_start_day,
                 season_end_day=season_end_day, year=year, irrigated_area_m2=irrigated_area_m2, method=method)
 
 
@@ -114,8 +121,10 @@ def calculate_parcel_water_demand(
     title="Look up a BC land parcel",
     annotations=_PARCEL_QUERY,
     description=(
-        "Find a BC land parcel in ParcelMap BC by PID, or by a longitude/latitude point inside it, and return "
-        "its PID, class, owner type, area and a point inside it. Optionally include the outline as GeoJSON."
+        "Find a BC land parcel in ParcelMap BC by PID, street address, or a longitude/latitude point inside it, "
+        "and return "
+        "its PID, class, owner type, area and a point inside it; for an address, also the address it was "
+        "matched to and every PID there. Optionally include the outline as GeoJSON."
     ),
 )
 def lookup_parcel(
@@ -124,8 +133,10 @@ def lookup_parcel(
     latitude: Latitude = None,
     include_geometry: Annotated[bool, Field(description="Include the parcel outline as GeoJSON "
                                                         "(can be large)")] = False,
+    address: Address = None,
 ) -> ParcelLookup:
-    return _run(calculator.lookup_parcel, pid=pid, lon=longitude, lat=latitude, include_geometry=include_geometry)
+    return _run(calculator.lookup_parcel, pid=pid, lon=longitude, lat=latitude, address=address,
+                include_geometry=include_geometry)
 
 
 @mcp.tool(

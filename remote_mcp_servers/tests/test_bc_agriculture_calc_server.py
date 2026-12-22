@@ -1,13 +1,17 @@
 """BC Agriculture Calculator tool set: tool surface, input checks and error reporting.
 
-These run without the bcwatercalc database or ParcelMap BC: the input errors
+These run without the bcwatercalc database, ParcelMap BC or the geocoder (faked): the input errors
 tested are raised before either is reached, and the database is pointed at a
 closed port. The endpoint tests (endpoint_tests/, CHECK_BC_AGRICULTURE_DB=1)
 cover real calculations against a running database.
 """
 
 import datetime
+import io
+import json
 import socket
+import urllib.error
+import urllib.parse
 
 import pytest
 from mcp import Client
@@ -91,6 +95,152 @@ def test_health_reports_the_database_without_failing_the_app(database_down, monk
     assert server_health.json()["status"] == "error"
     assert "Cannot connect to the bcwatercalc database" in server_health.json()["database"]
     assert app_health.status_code == 200  # livestock and fishing licence keep serving
+
+
+SITE_ID = "07cd106f-7c24-40bc-b9ac-455463a8f7c6"
+
+
+def site(address="1951 Qu'Appelle Blvd, Kamloops, BC", score=100, precision="CIVIC_NUMBER", site_id=SITE_ID, faults=()):
+    """A geocoder feature; faults are (element, fault, penalty)."""
+    return {"properties": {"fullAddress": address, "score": score, "matchPrecision": precision, "siteID": site_id,
+                           "faults": [dict(zip(("element", "fault", "penalty"), f)) for f in faults]}}
+
+
+@pytest.fixture
+def geocoder(monkeypatch):
+    """Stands in for the geocoder's HTTP API: set .features and .pids, read .requests."""
+
+    class Geocoder:
+        features = [site()]
+        pids = "030695104"
+        status = 200
+        requests = []
+
+        def urlopen(self, request, timeout):
+            self.requests.append(request)
+            is_pids = "/parcels/pids/" in request.full_url
+            if is_pids and self.status != 200:
+                raise urllib.error.HTTPError(request.full_url, self.status, "Unauthorized", {}, None)
+            body = {"siteID": SITE_ID, "pids": self.pids} if is_pids else {"features": self.features}
+            return io.BytesIO(json.dumps(body).encode())
+
+    fake = Geocoder()
+    fake.requests = []
+    monkeypatch.setenv("GEOCODER_API_KEY", "test-key")
+    monkeypatch.delenv("GEOCODER_URL", raising=False)
+    monkeypatch.setattr(calculator.urllib.request, "urlopen", fake.urlopen)
+    return fake
+
+
+def test_address_is_resolved_to_a_pid_in_two_steps(geocoder):
+    address = "UNIT 104 \u2013 1951 Qu'Appelle Blvd, Kamloops, BC"
+    match = calculator.find_address(address)
+
+    assert match.pids == ["030695104"]
+    assert match.matched_address == "1951 Qu'Appelle Blvd, Kamloops, BC"
+    addresses, pids = geocoder.requests
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(addresses.full_url).query)
+    assert query["addressString"] == [address]
+    assert pids.full_url == f"https://geocoder.api.gov.bc.ca/parcels/pids/{SITE_ID}.json"
+    assert pids.get_header("Apikey") == "test-key"  # a header, so the key is in no URL
+
+
+@pytest.mark.parametrize(
+    ("value", "base"),
+    [("https://geocoder.example/", "https://geocoder.example"), ("", "https://geocoder.api.gov.bc.ca")],
+)
+def test_geocoder_url_comes_from_the_environment(geocoder, monkeypatch, value, base):
+    monkeypatch.setenv("GEOCODER_URL", value)
+
+    calculator.find_address("1951 Qu'Appelle Blvd, Kamloops, BC")
+
+    assert [r.full_url.startswith(f"{base}/{path}") for r, path in
+            zip(geocoder.requests, ("addresses.json?", "parcels/pids/"), strict=True)] == [True, True]
+
+
+@pytest.mark.parametrize(
+    ("value", "base"),
+    [("https://parcelmap.example/ows", "https://parcelmap.example/ows"), ("", "https://openmaps.gov.bc.ca/geo/pub/ows")],
+)
+def test_parcelmap_url_comes_from_the_environment(geocoder, monkeypatch, value, base):
+    monkeypatch.setenv("PARCELMAP_WFS_URL", value)
+
+    calculator.fetch_parcels("PID='002087651'")
+
+    assert geocoder.requests[0].full_url.startswith(f"{base}?service=WFS&")
+
+
+def test_address_with_several_parcels_and_differences(geocoder):
+    geocoder.pids = "030695104, 2087651"
+    geocoder.features = [site(score=97, faults=[("UNIT_NUMBER", "notMatched", 1), ("PROVINCE", "missing", 1)])]
+
+    match = calculator.find_address("UNIT 9999 1951 Qu'Appelle Blvd, Kamloops")
+
+    assert match.pids == ["030695104", "002087651"]
+    assert match.differences == ["UNIT_NUMBER notMatched"]
+
+
+@pytest.mark.parametrize(
+    ("features", "message"),
+    [
+        ([], "No match for address"),
+        ([site(score=78, precision="STREET", site_id="")], "No exact match for address"),
+        ([site(score=91, precision="BLOCK", site_id="")], "No exact match for address"),
+        ([site(score=59, faults=[("LOCALITY", "notMatched", 35)])], "No exact match for address"),
+        ([site(score=90, faults=[("LOCALITY", "missing", 10)])], "has no city or town"),
+        ([site("1 A St, Hope, BC"), site("1 A Rd, Hope, BC", site_id="other")], "1 A St, Hope, BC; 1 A Rd, Hope, BC"),
+    ],
+)
+def test_uncertain_address_is_turned_down(geocoder, features, message):
+    geocoder.features = features
+
+    with pytest.raises(CalculatorError, match=message):
+        calculator.find_address("somewhere")
+    assert len(geocoder.requests) == 1  # no PID is requested
+
+
+@pytest.mark.parametrize("pids", ["", None])
+def test_address_without_a_pid(geocoder, pids):
+    geocoder.pids = pids
+
+    with pytest.raises(CalculatorError, match="has no PID for"):
+        calculator.find_address("1951 Qu'Appelle Blvd, Kamloops, BC")
+
+
+def test_rejected_geocoder_key_is_reported_without_the_key(geocoder):
+    geocoder.status = 401
+
+    with pytest.raises(CalculatorError, match="rejected the server's GEOCODER_API_KEY") as error:
+        calculator.find_address("1951 Qu'Appelle Blvd, Kamloops, BC")
+    assert "test-key" not in str(error.value)
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize("tool", ["calculate_parcel_water_demand", "lookup_parcel"])
+async def test_address_without_a_geocoder_key_is_reported_to_the_model(monkeypatch, tool):
+    monkeypatch.setenv("GEOCODER_API_KEY", "")
+    result = await call(tool, {"address": "1951 Qu'Appelle Blvd, Kamloops, BC"})
+
+    assert result.is_error
+    assert "GEOCODER_API_KEY is not set" in result.content[0].text
+
+
+@pytest.mark.anyio
+@pytest.mark.parametrize(
+    "arguments",
+    [
+        {},
+        {"address": " "},
+        {"longitude": -120.3},
+        {"pid": "002-087-651", "address": "1951 Qu'Appelle Blvd, Kamloops, BC"},
+        {"longitude": -120.3, "latitude": 50.7, "address": "1951 Qu'Appelle Blvd, Kamloops, BC"},
+    ],
+)
+async def test_parcel_is_identified_one_way(arguments):
+    result = await call("lookup_parcel", arguments)
+
+    assert result.is_error
+    assert "Give one of pid, address, or both longitude and latitude" in result.content[0].text
 
 
 @pytest.mark.parametrize(

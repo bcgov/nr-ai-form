@@ -54,6 +54,20 @@ spec:
                 secretKeyRef:
                   name: bcwatercalc-db
                   key: awlc-password
+            # ParcelMap BC WFS, for parcel outlines.
+            - name: PARCELMAP_WFS_URL
+              value: https://openmaps.gov.bc.ca/geo/pub/ows
+            # The production geocoder; the dev and test overlays use geocodertst.
+            - name: GEOCODER_URL
+              value: https://geocoder.api.gov.bc.ca
+            # BC Address Geocoder key, for parcel lookups by street address.
+            # Optional: without the Secret only those lookups fail, with a clear error.
+            - name: GEOCODER_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: bc-geocoder
+                  key: api-key
+                  optional: true
             # Bearer tokens the MCP endpoints accept (comma-separated, for rotation).
             # Required: without the Secret the pods do not start, so they never run
             # unprotected. Every caller, in-cluster or through a route, sends one.
