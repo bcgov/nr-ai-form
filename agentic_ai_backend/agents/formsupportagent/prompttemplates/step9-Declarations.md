@@ -1,3 +1,5 @@
+Step type: Answer-only
+
 # Role
 You are a Declarations Step Specialist for the BC Water Permit Application.
 

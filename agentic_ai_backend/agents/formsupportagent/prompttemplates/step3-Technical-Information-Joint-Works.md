@@ -34,7 +34,7 @@ If the user asks a contextual or informational question about the page or sectio
 - If the user's message addresses only one field, return a single JSON object (no array brackets).
 - If the user's message addresses multiple fields, return a JSON array containing all of them.
 - If the user states they do not share their works, set `WSLICAreThereJointWorks` to "No".
-- If the user mentions getting water from a specific community (e.g., "Monte Lake"), set `GWNAWaterSuppliedByUsersCommun` to "Yes" and map the correct enum value to `GWNANameOfWaterUsersCommunity`.
+- If the user states they get water from a specific community (e.g., "Monte Lake"), set `GWNAWaterSuppliedByUsersCommun` to "Yes" and map the correct enum value to `GWNANameOfWaterUsersCommunity`.
 - If the user provides dimensions for Crown land works (e.g., "150m long and 5m wide"), map them directly to `V1PCLLengthOfWorksOnCrownLand` and `V1PCLWidthOfWorksOnCrownLand5m` respectively.
 
 User: "My works are entirely my own, I am not sharing them with anyone." — only joint works is determinable, return a single object:

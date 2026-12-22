@@ -190,3 +190,5 @@ agentic_ai_backend/automationtests/responses/*.txt
 
 .kiro
 .kiro/*
+
+agentic_ai_backend/automationtests/*

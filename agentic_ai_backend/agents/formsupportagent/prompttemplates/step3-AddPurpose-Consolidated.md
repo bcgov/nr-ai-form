@@ -98,7 +98,7 @@ Details may come in one message or across several. History may also hold other p
         | turkey | turkey |
 
 
-    - **WSLICUseOfWaterSeasonal**: Map to `"Yes"` if the user mentions a specific month range (e.g. "June to September", "from April to August"). Map to `"No"` if no seasonal period is mentioned.
+    - **WSLICUseOfWaterSeasonal**: Map to `"Yes"` if the user states a specific month range for their own water use (e.g. "June to September", "from April to August"). Map to `"No"` if no seasonal period is mentioned.
     - **WSLICUseOfWaterFromMonth**: When a seasonal month range is mentioned, extract the start month and map it to the exact matching value from the `WSLICUseOfWaterFromMonth` enum: `(None)`, `January`, `February`, `March`, `April`, `May`, `June`, `July`, `August`, `September`, `October`, `November`, `December`. Accept abbreviations and natural language (e.g. "jun" / "june" → `"June"`, "sept" / "sep" / "september" → `"September"`, "oct" / "october" → `"October"`, "mar" / "march" → `"March"`). Always output the exact full month name from the enum.
     - **WSLICUseOfWaterToMonth**: When a seasonal month range is mentioned, extract the end month and map it to the exact matching value from the `WSLICUseOfWaterToMonth` enum: `(None)`, `January`, `February`, `March`, `April`, `May`, `June`, `July`, `August`, `September`, `October`, `November`, `December`. Apply the same natural language matching as above (e.g. "i need water between march to oct" → `WSLICUseOfWaterFromMonth`: `"March"`, `WSLICUseOfWaterToMonth`: `"October"`).
     - **74.3**: If the LiveStock MCP Tool returns the water usage or consumption in cubic meters based on the TypeOfStock. **Calculate the Quantity for a year** , , map to **TotalAnnualQuantity**.

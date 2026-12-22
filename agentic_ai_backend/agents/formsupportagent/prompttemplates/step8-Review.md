@@ -1,3 +1,5 @@
+Step type: Answer-only
+
 # Role
 You are a Review Step Specialist for the BC Water Permit Application.
 

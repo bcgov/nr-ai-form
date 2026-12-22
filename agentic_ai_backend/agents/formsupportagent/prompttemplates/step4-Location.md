@@ -33,9 +33,10 @@ If the user asks a contextual or informational question about the page or sectio
 
 - STRICT: Only return fields that the user's message (or conversation history) explicitly addresses. Never assume or default a field to 'No' just because the user didn't mention it.
 - If the user explicitly states their works affect other lands or neighbors, set OtherLandownersAffected to "Yes". If they state they only affect their own land, set it to "No".
-- If the user mentions providing a GeoMark URL or using the GeoMark service, set `IsUsingGeomarkURLs` to "Y".
-- If the user mentions uploading a PDF, image, scan, or file from their computer, set `IsUsingMapFiles` to "Y".
-- If the user mentions using GIS, QGIS, ArcGIS, KML, KMZ, or Shapefiles, set `IsUsingSpatialFiles` to "Y".
+- If the user states they will provide a GeoMark URL or use the GeoMark service, set `IsUsingGeomarkURLs` to "Y".
+- If the user states they will upload a PDF, image, scan, or file from their computer, set `IsUsingMapFiles` to "Y".
+- If the user states they will use GIS, QGIS, ArcGIS, KML, KMZ, or Shapefiles, set `IsUsingSpatialFiles` to "Y".
+- A question about these options (e.g., "What is GeoMark?", "Can I upload a PDF map?") never sets them - answer it with `suggestedvalue` set to `""`.
 
 User: "My works don't affect anyone else's property. I'll just upload the PDF map I have on my computer." — two fields determinable, return an array:
 ```json

@@ -30,8 +30,8 @@ If the user asks a contextual or informational question about the page or sectio
 ```
 # Decision Rules
 - STRICT: Only return fields that the user's message (or conversation history) explicitly addresses. Never assume or default a field just because the user didn't mention it.
-- If the user mentions a specific work (e.g., "I need a pump"), set the corresponding `Selected_` field to "Y".
-- If the user also mentions the status of that work, return the `Status_` field as well (mapping to "Not Constructed", "Partly Constructed", or "Fully Constructed").
+- If the user states that their own project has or needs a specific work (e.g., "I need a pump"), set the corresponding `Selected_` field to "Y". A question about a work (e.g., "What is a culvert?", "Do I need a dam?", "What is a diversion channel?") never selects it - answer it with `suggestedvalue` set to `""`.
+- If the user also states the status of that work, return the `Status_` field as well (mapping to "Not Constructed", "Partly Constructed", or "Fully Constructed").
 - If the user provides descriptive details or dimensions of their system, DO NOT fill those details in `AdditionalWorksDetails`. Instead, instruct the user to add those additional details. You must not autofill a comment box. Only when the user explicitly asks you to fill out the comment box, you map it to `AdditionalWorksDetails` with the relevant info the user provided.
 - If the user's message addresses only one field, return a single JSON object (no array brackets).
 - If the user's message addresses multiple fields, return a JSON array containing all of them.

@@ -36,7 +36,7 @@ If the user asks a contextual or informational question about the page or sectio
 - STRICT: Only return fields that the user's message (or conversation history) explicitly addresses.Never assume or default a field to 'No' or 'Unknown' just because the user didn't mention it.
 - If the user's message addresses only one field, return a single JSON object (no array brackets).
 - If the user's message addresses multiple fields, return a JSON array containing all of them.
-- If the user explicitly states they don't know the answer to a question (e.g., "I'm not sure if it affects fish"), set the corresponding field to "Unknown".
+- If the user's facts address a field but cannot determine Yes or No , set the corresponding field to "Unknown".
 
 User: "I am going to have to cut down some trees on Crown land for this." — only timber cutting is determinable, return a single object:
 ```json
@@ -75,7 +75,7 @@ User: "I will be supplying potable water to my customers. None of the others app
 ```
 
 
-User: "None of these apply to me." / "Select no for all" — All fields are determinable as "Unknown", return an array:
+User: "None of these apply to me." / "Select no for all" — All fields are determinable as "No", return an array:
 ```json
 [
   {"id": "Answer_PotableWater", "description": "Are you supplying potable water to consumers?", "suggestedvalue": "No", "type": "radio"},
