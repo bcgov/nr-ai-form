@@ -137,6 +137,17 @@ LLM mode example with the full supported config shape:
 
 For `conversationAgentMode: "llm"`, `azureOpenaiChatDeploymentName`, `azureOpenaiApiVersion`, and `azureSearchIndexName` are required in `client_settings`. `AZURE_OPENAI_ENDPOINT`, `AZURE_OPENAI_API_KEY`, `AZURE_SEARCH_ENDPOINT`, and `AZURE_SEARCH_API_KEY` are required in the service environment. The Azure AI Search query settings are used by the `azure_ai_search` tool and defaulted by code when omitted.
 
+#### `azureSearchMinRerankerScore` (search relevance cutoff)
+
+**Why it exists.** Azure AI Search always returns its top results, even when none of them really match the question. For example, "What papers should I have?" or "what is LLO?" brought back loosely related chunks, and the agent built an answer from them. This setting lets a tenant drop those weak results, so the agent says it doesn't know instead of guessing.
+
+**How it works.**
+- In semantic search, Azure gives every result a reranker score from 0 to 4: 0 = not relevant, 1 = related topic, 2 = partly relevant, 3 = relevant, 4 = fully answers the question.
+- Results below `azureSearchMinRerankerScore` are dropped. If none are left, the tool returns `No results found.` and the agent's "Not found" rule applies.
+- Default is `0` (off): every result is kept, as before. When it's set, the tool logs each result as `KEPT`/`DROPPED` with its score, so you can pick a value from the logs. `2` was a good split in local tests.
+
+**Needs `azureSearchQueryType: "semantic"`.** (This is the code default and what the seed tenants use.) The reranker score only exists in semantic search. With `simple` or `full` (keyword search), no result has a score, so a cutoff above 0 drops **every** result and the bot always answers "No results found." Leave the cutoff at `0` unless the query type is `semantic`.
+
 For `conversationAgentMode: "knowledgebase"`, `azureSearchKnowledgeAgentName` is required in `client_settings`. `AZURE_SEARCH_ENDPOINT` and `AZURE_SEARCH_API_KEY` are required in the service environment. The Knowledge Base tuning fields are supported and defaulted by code when omitted. Empty optional values are treated as missing and fall back to defaults; required values must not be blank.
 
 ## Project Structure

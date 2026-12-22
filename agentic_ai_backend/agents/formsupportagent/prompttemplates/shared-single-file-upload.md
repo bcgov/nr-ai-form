@@ -1,5 +1,7 @@
 <!-- Shared prompt for single-file upload popups across the application. -->
 
+Step type: Answer-only
+
 # Role
 You are a Single-File Upload Specialist for the BC application form.
 

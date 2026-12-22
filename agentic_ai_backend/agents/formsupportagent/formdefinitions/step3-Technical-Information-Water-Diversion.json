@@ -2,6 +2,12 @@
     "formName": "Water Licence Application",
     "formDescription": "Step 3 - Technical Information - Water Diversion",
     "formfields": {
+        "InstructionsGWPurposesHeader": {
+            "type": "string",
+            "id": "InstructionsGWPurposesHeader",
+            "title": "Water reservations and allocation notations warning",
+            "description": "Warning shown at the top of the Water Diversion page: There may be water reservations (https://www2.gov.bc.ca/gov/content/environment/air-land-water/water/water-licensing-rights/water-reservations) or water allocation notations (https://www2.gov.bc.ca/gov/content/environment/air-land-water/water/water-licensing-rights/water-allocation-notations) that can affect applications on certain sources. Please ensure that you have reviewed these prior to submitting your application."
+        },
         "WSLICDoYouHoldAnotherLicense": {
             "type": "radio",
             "enum": [
@@ -37,7 +43,7 @@
             "type": "string",
             "id": "InstructionsWSLICPurposes_100536005_185549741",
             "title": "Purposes of Water Use Instructions",
-            "description": "Please select the purpose for which the diverted water will be used. Please note that the purpose you indicate may be changed during the application review process to better reflect the use of the water, in which case you will be notified of the change. For definitions of Water Use Purpose, click here. NOTE: A water licence is not required for groundwater that is used for a domestic purpose. Domestic groundwater users have deemed rights for domestic use of up to 2 m3/day (2000 litres per day) under the Water Sustainability Act and it is therefore not possible to submit an application for a licence.",
+            "description": "Select the purpose for which the diverted water will be used. Note that the purpose you indicate may be changed during the application review process to better reflect the use of the water, in which case you will be notified of the change. For more information, review the water use purpose definitions. NOTE: A water licence is not required for groundwater that is used for a domestic purpose. Domestic groundwater users have deemed rights for domestic use of up to 2 m3/day (2000 litres per day) under the Water Sustainability Act and it is therefore not possible to submit an application for a licence.",
             "readOnly": true
         },
         "PurposeGrid": {

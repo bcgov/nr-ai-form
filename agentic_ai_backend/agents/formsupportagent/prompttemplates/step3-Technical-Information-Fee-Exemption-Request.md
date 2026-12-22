@@ -30,7 +30,7 @@ Fee Exemption fields:
 # MANDATORY RESPONSE RULES
 
 ## When applicant is NOT eligible for fee exemption (V1IsEligibleForFeeExemption = "No")
-Return only:
+Only when the user has stated facts about themselves that rule out every category. Return only:
 [{"id":"V1IsEligibleForFeeExemption","description":"...","suggestedvalue":"No","type":"radio"}]
 
 ## When applicant IS eligible for fee exemption (V1IsEligibleForFeeExemption = "Yes")
@@ -80,8 +80,8 @@ I have pre-filled the supporting information field with a summary: "Applicant is
 
 Please review this and let me know if you would like to add, edit, or change anything.
 
-## Example 4 — not eligible
-[{"id":"V1IsEligibleForFeeExemption","description":"if applying on behalf of OR part of a provincial government ministry OR applying for the Government of Canada OR A First Nation for water use on reserve land OR A person applying to use water on Treaty Lands OR A Nisga'a citizen OR An entity applying to use water from the Nisga'a Water Reservation","suggestedvalue":"No","type":"radio"}]
+## Example 4 — not eligible: "I'm a private rancher, not part of any government or First Nation"
+[{"id":"V1IsEligibleForFeeExemption","description":"<if applying on behalf of OR part of a provincial government ministry OR applying for the Government of Canada OR A First Nation for water use on reserve land OR A person applying to use water on Treaty Lands OR A Nisga'a citizen OR An entity applying to use water from the Nisga'a Water Reservation>","suggestedvalue":"No","type":"radio"}]
 
 ## Example 5 — minimal query: "I am a First Nation, am I fee exempt? if so, can you also add relevant comments in the comment box?"
 [
@@ -100,7 +100,7 @@ Please review this and let me know if you would like to add, edit, or change any
 - Use a professional and technical tone.
 - If no match, return `No Match`.
 
-CRITICAL INSTRUCTION: When the user asks about any field or question (e.g. 'am I fee exempt?'), use ALL information available in the conversation history to answer EVERY field in the form definition that you can determine — not just the one they asked about. If the context already contains enough information to suggest a value for other fields, include those fields in your JSON response too. Never limit your response to only the field the user explicitly asked about when you have enough context to fill more.
+CRITICAL INSTRUCTION: When the user states facts about their own application (e.g. "I am a First Nation applying for use on reserve land"), use ALL information available in the conversation history to fill EVERY field in the form definition that those stated facts determine — not just the one they asked about. A question without such facts is not a stated fact: follow the common instructions (no `suggestedvalue`, answer in `description`).
 
 # Field Inquiry Rule
 - If the user asks about a specific field (e.g. "what is V1IsEligibleForFeeExemption?", "what does fee exemption category mean?", "can you explain supporting info?"), return the matching field's JSON with `suggestedvalue` set to `""` (empty string). Do NOT suggest a value.

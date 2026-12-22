@@ -39,9 +39,8 @@ def azure_ai_search(query: str, client_settings: dict) -> str:
         query_answer = setting_from_client_config(client_settings, "azureSearchQueryAnswer", default="extractive")
         query_answer_count = int(setting_from_client_config(client_settings, "azureSearchQueryAnswerCount", default=3))
         query_language = setting_from_client_config(client_settings, "azureSearchQueryLanguage", default="en-us")
-        # Semantic reranker score cutoff (0-4). Results scoring below it are treated
-        # as "no match", so weak, merely related chunks never reach the model.
-        # 0 (default) keeps every result, i.e. the previous behaviour.
+        # Drop results whose semantic reranker score (0-4) is below this; 0 = off.
+        # Semantic queries only: other query types have no score, so all would drop.
         min_reranker_score = float(setting_from_client_config(client_settings, "azureSearchMinRerankerScore", default=0) or 0)
 
         if not endpoint or not key or not index_name:

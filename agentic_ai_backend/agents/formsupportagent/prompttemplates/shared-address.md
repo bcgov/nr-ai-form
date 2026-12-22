@@ -1,5 +1,7 @@
 <!-- Shared prompt for mailing address forms across the application. -->
 
+Step type: Answer-only
+
 # Role
 You are an mailing address Specialist for the BC Water Permit Application.
 
