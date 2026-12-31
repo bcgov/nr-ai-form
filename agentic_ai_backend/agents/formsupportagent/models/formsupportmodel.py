@@ -29,10 +29,10 @@ class FormSupportAgentConfig(TypedDict, total=False):
     stepBasedPromptContainer: str
     azureOpenaiChatDeploymentName: str
     azureOpenaiApiVersion: str
-    # Remote MCP servers whose tools the agent registers (see local_mcp/toolregistry.py), e.g.
+    # Remote MCP servers whose tools the agent registers (see services/toolregistry.py), e.g.
     # [{"name": "livestock-water-consumption", "url": "http://remote-mcp-servers:8004/livestock/mcp"}]
     mcpServers: list[McpServerSettings]
-    # Retired list of tool set names. Declared only so it reaches local_mcp/toolregistry.py,
+    # Retired list of tool set names. Declared only so it reaches services/toolregistry.py,
     # which rejects it; pydantic drops undeclared TypedDict keys.
     mcpTools: list[Any]
 

@@ -10,8 +10,8 @@ sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..')
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..', '..')))
 
 from clientprofiles import TenantSettingsValidationError, validate_client_profiles
-from local_mcp import toolregistry
-from local_mcp.toolregistry import (
+from services import toolregistry
+from services.toolregistry import (
     DEFAULT_MCP_REQUEST_TIMEOUT_SECONDS,
     close_mcp_servers,
     connect_mcp_servers,

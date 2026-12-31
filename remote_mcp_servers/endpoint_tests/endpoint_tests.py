@@ -130,7 +130,7 @@ async def unknown_host_rejected():
 
 
 class AgentFrameworkClient:
-    """MCPStreamableHTTPTool, configured as local_mcp/toolregistry.py configures it."""
+    """MCPStreamableHTTPTool, configured as services/toolregistry.py configures it."""
 
     def __init__(self, name, url):
         from agent_framework import MCPStreamableHTTPTool

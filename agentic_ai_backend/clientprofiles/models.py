@@ -143,7 +143,7 @@ class FormSupportAgentConfig(BaseModel):
     azureOpenaiChatDeploymentName: str | None = None
     azureOpenaiApiVersion: str | None = None
     # Remote MCP servers whose tools the FormSupportAgent registers for this tenant
-    # (see agents/formsupportagent/local_mcp/toolregistry.py). Empty means no tools.
+    # (see agents/formsupportagent/services/toolregistry.py). Empty means no tools.
     mcpServers: List[McpServerConfig] = Field(default_factory=list)
 
     @field_validator("mcpServers")

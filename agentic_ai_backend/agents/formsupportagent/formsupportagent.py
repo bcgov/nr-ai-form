@@ -64,7 +64,7 @@ def extract_step_from_query(query):
 from services.formdefinitionservice import FormDefinitionService
 from services.prompttemplateservice import PromptTemplateService
 from utils.blobservice import BlobService
-from local_mcp.toolregistry import connect_mcp_servers, resolve_mcp_servers
+from services.toolregistry import connect_mcp_servers, resolve_mcp_servers
 
 def resolve_agent_assets(step_identifier, form_definition_service=None, prompt_template_service=None):
     """
@@ -128,7 +128,7 @@ class FormSupportAgent():
             api_version=api_version,
         )
         # Tools come from the remote MCP servers listed for this tenant in
-        # client_settings.config.mcpServers (see local_mcp/toolregistry.py).
+        # client_settings.config.mcpServers (see services/toolregistry.py).
         self.mcp_tools = resolve_mcp_servers(client_settings)
         agent_kwargs = {
             "instructions": final_instructions,
