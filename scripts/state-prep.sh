@@ -144,6 +144,24 @@ fi
 # Each branch needs them in its own state so Terraform knows their current values
 # and doesn't try to re-create them.
 
+# Branch states created before the Cosmos rename still track the retired "cosmosDatabase",
+# which makes Terraform plan a destroy/recreate. Forget those two entries so the imports
+# below adopt the existing AgentMemoryDB/ClientProfiles. "state rm" only changes the state
+# file: neither database is touched in Azure.
+COSMOS_DB_ADDR="module.cosmos.azurerm_cosmosdb_sql_database.cosmosdb_sql_db"
+COSMOS_CONTAINER_ADDR="module.cosmos.azurerm_cosmosdb_sql_container.cosmosdb_sql_db_container"
+if echo "$STATE" | grep -F "$COSMOS_DB_ADDR" >/dev/null; then
+  COSMOS_DB_STATE=$(terragrunt state show -no-color "$COSMOS_DB_ADDR" 2>/dev/null || true)
+  if [[ "$COSMOS_DB_STATE" == *'/sqlDatabases/cosmosDatabase"'* ]]; then
+    echo "==> State tracks the retired cosmosDatabase; forgetting it (nothing is deleted in Azure)..."
+    if echo "$STATE" | grep -F "$COSMOS_CONTAINER_ADDR" >/dev/null; then
+      terragrunt state rm -lock=false "$COSMOS_CONTAINER_ADDR"
+    fi
+    terragrunt state rm -lock=false "$COSMOS_DB_ADDR"
+    STATE=$(echo "$STATE" | grep -vF -e "$COSMOS_DB_ADDR" -e "$COSMOS_CONTAINER_ADDR" || true)
+  fi
+fi
+
 echo "==> Importing shared infrastructure into branch state..."
 
 # 1. Resource group — root dependency of everything
